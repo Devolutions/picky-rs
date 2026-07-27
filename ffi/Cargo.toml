@@ -25,8 +25,8 @@ rand = "0.10"
 rand_core = "0.10"
 
 # FFI
-diplomat = { git = "https://github.com/irvingoujAtDevolution/diplomat.git", rev = "68bccfd8d61e146673ccdb2b24bd9f89dc25431c" }
-diplomat-runtime = { git = "https://github.com/irvingoujAtDevolution/diplomat.git", rev = "68bccfd8d61e146673ccdb2b24bd9f89dc25431c" }
+diplomat = { git = "https://github.com/Devolutions/diplomat", tag = "0.15.0-devo.1" }
+diplomat-runtime = { git = "https://github.com/Devolutions/diplomat", tag = "0.15.0-devo.1" }
 
 time = "0.3"
 hex = "0.4"

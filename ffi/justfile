@@ -13,19 +13,20 @@ default: bindings
 
 ## Diplomat installation ##
 
-# Pinned to the .NET blittable-bool fix (rust-diplomat/diplomat#1226) so Result
-# and Option marshal on .NET Framework. Points at the fork until it lands
-# upstream; switch back to a plain rust-diplomat rev once it's merged.
-diplomat_repo := "https://github.com/irvingoujAtDevolution/diplomat.git"
-diplomat_rev  := "68bccfd8d61e146673ccdb2b24bd9f89dc25431c"
+# Pinned to a Devolutions fork tag, not a branch or a bare rev: a tag is a ref,
+# so the commit survives git GC even after the fork's integration branch moves
+# on. Carries the .NET string (#1225) and blittable-bool (#1226) fixes until
+# they ship in an upstream release — then switch to a plain crates.io version.
+diplomat_repo := "https://github.com/Devolutions/diplomat"
+diplomat_tag  := "0.15.0-devo.1"
 
 # diplomat-tool's `hir` codegen uses `if let` guards, which are still nightly-only.
 diplomat-install:
-    cargo +nightly install --git {{diplomat_repo}} --rev {{diplomat_rev}} diplomat-tool -f
+    cargo +nightly install --git {{diplomat_repo}} --tag {{diplomat_tag}} diplomat-tool -f
 
 diplomat-sanity:
     @echo ">> Check Diplomat revision"
-    grep "{{diplomat_repo}}" ./Cargo.toml | grep "{{diplomat_rev}}" | wc -l | xargs -I '{}' test {} -eq 2
+    grep "{{diplomat_repo}}" ./Cargo.toml | grep "{{diplomat_tag}}" | wc -l | xargs -I '{}' test {} -eq 2
     @echo ">> Cargo.toml is in sync with justfile"
 
 ## Native library ##
