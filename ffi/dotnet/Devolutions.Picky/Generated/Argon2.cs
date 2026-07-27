@@ -89,7 +89,7 @@ public partial class Argon2: IDisposable
                 throw new ObjectDisposedException("Argon2");
             }
             if (password == null) throw new ArgumentNullException(nameof(password));
-            byte[] passwordBytes = System.Text.Encoding.UTF8.GetBytes(password);
+            byte[] passwordBytes = Diplomat.Utf8.Clone(password);
             fixed (byte* passwordPtr = passwordBytes)
             {
                 DiplomatWrite writeable = new DiplomatWrite();

@@ -67,7 +67,7 @@ public partial class Pkcs12CryptoContext: IDisposable
         unsafe
         {
             if (password == null) throw new ArgumentNullException(nameof(password));
-            byte[] passwordBytes = System.Text.Encoding.UTF8.GetBytes(password);
+            byte[] passwordBytes = Diplomat.Utf8.Clone(password);
             fixed (byte* passwordPtr = passwordBytes)
             {
                 var result = Raw.Pkcs12CryptoContext.WithPassword(new DiplomatSliceU8 { Ptr = passwordPtr, Len = (nuint)passwordBytes.Length });

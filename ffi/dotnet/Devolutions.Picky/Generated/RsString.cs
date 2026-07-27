@@ -66,7 +66,7 @@ public partial class RsString: IDisposable
         unsafe
         {
             if (s == null) throw new ArgumentNullException(nameof(s));
-            byte[] sBytes = System.Text.Encoding.UTF8.GetBytes(s);
+            byte[] sBytes = Diplomat.Utf8.Clone(s);
             fixed (byte* sPtr = sBytes)
             {
                 Raw.RsString* result = Raw.RsString.FromString(new DiplomatSliceU8 { Ptr = sPtr, Len = (nuint)sBytes.Length });

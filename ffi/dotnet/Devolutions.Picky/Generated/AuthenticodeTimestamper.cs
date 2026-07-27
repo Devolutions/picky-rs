@@ -67,7 +67,7 @@ public partial class AuthenticodeTimestamper: IDisposable
         unsafe
         {
             if (url == null) throw new ArgumentNullException(nameof(url));
-            byte[] urlBytes = System.Text.Encoding.UTF8.GetBytes(url);
+            byte[] urlBytes = Diplomat.Utf8.Clone(url);
             fixed (byte* urlPtr = urlBytes)
             {
                 var result = Raw.AuthenticodeTimestamper.New(new DiplomatSliceU8 { Ptr = urlPtr, Len = (nuint)urlBytes.Length });

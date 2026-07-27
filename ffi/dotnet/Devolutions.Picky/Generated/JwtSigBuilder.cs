@@ -92,7 +92,7 @@ public partial class JwtSigBuilder: IDisposable
                 throw new ObjectDisposedException("JwtSigBuilder");
             }
             if (cty == null) throw new ArgumentNullException(nameof(cty));
-            byte[] ctyBytes = System.Text.Encoding.UTF8.GetBytes(cty);
+            byte[] ctyBytes = Diplomat.Utf8.Clone(cty);
             fixed (byte* ctyPtr = ctyBytes)
             {
                 Raw.JwtSigBuilder.SetContentType(AsFFI(), new DiplomatSliceU8 { Ptr = ctyPtr, Len = (nuint)ctyBytes.Length });
@@ -110,7 +110,7 @@ public partial class JwtSigBuilder: IDisposable
                 throw new ObjectDisposedException("JwtSigBuilder");
             }
             if (kid == null) throw new ArgumentNullException(nameof(kid));
-            byte[] kidBytes = System.Text.Encoding.UTF8.GetBytes(kid);
+            byte[] kidBytes = Diplomat.Utf8.Clone(kid);
             fixed (byte* kidPtr = kidBytes)
             {
                 Raw.JwtSigBuilder.SetKid(AsFFI(), new DiplomatSliceU8 { Ptr = kidPtr, Len = (nuint)kidBytes.Length });
@@ -130,8 +130,8 @@ public partial class JwtSigBuilder: IDisposable
             }
             if (name == null) throw new ArgumentNullException(nameof(name));
             if (obj == null) throw new ArgumentNullException(nameof(obj));
-            byte[] nameBytes = System.Text.Encoding.UTF8.GetBytes(name);
-            byte[] objBytes = System.Text.Encoding.UTF8.GetBytes(obj);
+            byte[] nameBytes = Diplomat.Utf8.Clone(name);
+            byte[] objBytes = Diplomat.Utf8.Clone(obj);
             fixed (byte* namePtr = nameBytes)
             fixed (byte* objPtr = objBytes)
             {
@@ -155,7 +155,7 @@ public partial class JwtSigBuilder: IDisposable
                 throw new ObjectDisposedException("JwtSigBuilder");
             }
             if (name == null) throw new ArgumentNullException(nameof(name));
-            byte[] nameBytes = System.Text.Encoding.UTF8.GetBytes(name);
+            byte[] nameBytes = Diplomat.Utf8.Clone(name);
             fixed (byte* namePtr = nameBytes)
             {
                 Raw.JwtSigBuilder.AddAdditionalParameterBool(AsFFI(), new DiplomatSliceU8 { Ptr = namePtr, Len = (nuint)nameBytes.Length }, value);
@@ -173,7 +173,7 @@ public partial class JwtSigBuilder: IDisposable
                 throw new ObjectDisposedException("JwtSigBuilder");
             }
             if (name == null) throw new ArgumentNullException(nameof(name));
-            byte[] nameBytes = System.Text.Encoding.UTF8.GetBytes(name);
+            byte[] nameBytes = Diplomat.Utf8.Clone(name);
             fixed (byte* namePtr = nameBytes)
             {
                 Raw.JwtSigBuilder.AddAdditionalParameterPosInt(AsFFI(), new DiplomatSliceU8 { Ptr = namePtr, Len = (nuint)nameBytes.Length }, value);
@@ -191,7 +191,7 @@ public partial class JwtSigBuilder: IDisposable
                 throw new ObjectDisposedException("JwtSigBuilder");
             }
             if (name == null) throw new ArgumentNullException(nameof(name));
-            byte[] nameBytes = System.Text.Encoding.UTF8.GetBytes(name);
+            byte[] nameBytes = Diplomat.Utf8.Clone(name);
             fixed (byte* namePtr = nameBytes)
             {
                 Raw.JwtSigBuilder.AddAdditionalParameterNegInt(AsFFI(), new DiplomatSliceU8 { Ptr = namePtr, Len = (nuint)nameBytes.Length }, value);
@@ -209,7 +209,7 @@ public partial class JwtSigBuilder: IDisposable
                 throw new ObjectDisposedException("JwtSigBuilder");
             }
             if (name == null) throw new ArgumentNullException(nameof(name));
-            byte[] nameBytes = System.Text.Encoding.UTF8.GetBytes(name);
+            byte[] nameBytes = Diplomat.Utf8.Clone(name);
             fixed (byte* namePtr = nameBytes)
             {
                 Raw.JwtSigBuilder.AddAdditionalParameterFloat(AsFFI(), new DiplomatSliceU8 { Ptr = namePtr, Len = (nuint)nameBytes.Length }, value);
@@ -228,8 +228,8 @@ public partial class JwtSigBuilder: IDisposable
             }
             if (name == null) throw new ArgumentNullException(nameof(name));
             if (value == null) throw new ArgumentNullException(nameof(value));
-            byte[] nameBytes = System.Text.Encoding.UTF8.GetBytes(name);
-            byte[] valueBytes = System.Text.Encoding.UTF8.GetBytes(value);
+            byte[] nameBytes = Diplomat.Utf8.Clone(name);
+            byte[] valueBytes = Diplomat.Utf8.Clone(value);
             fixed (byte* namePtr = nameBytes)
             fixed (byte* valuePtr = valueBytes)
             {
@@ -249,7 +249,7 @@ public partial class JwtSigBuilder: IDisposable
                 throw new ObjectDisposedException("JwtSigBuilder");
             }
             if (claims == null) throw new ArgumentNullException(nameof(claims));
-            byte[] claimsBytes = System.Text.Encoding.UTF8.GetBytes(claims);
+            byte[] claimsBytes = Diplomat.Utf8.Clone(claims);
             fixed (byte* claimsPtr = claimsBytes)
             {
                 var result = Raw.JwtSigBuilder.SetClaims(AsFFI(), new DiplomatSliceU8 { Ptr = claimsPtr, Len = (nuint)claimsBytes.Length });

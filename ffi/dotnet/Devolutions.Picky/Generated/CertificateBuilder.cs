@@ -113,7 +113,7 @@ public partial class CertificateBuilder: IDisposable
                 throw new ObjectDisposedException("CertificateBuilder");
             }
             if (name == null) throw new ArgumentNullException(nameof(name));
-            byte[] nameBytes = System.Text.Encoding.UTF8.GetBytes(name);
+            byte[] nameBytes = Diplomat.Utf8.Clone(name);
             fixed (byte* namePtr = nameBytes)
             {
                 Raw.CertificateBuilder.SetIssuerCommonName(AsFFI(), new DiplomatSliceU8 { Ptr = namePtr, Len = (nuint)nameBytes.Length });
@@ -131,7 +131,7 @@ public partial class CertificateBuilder: IDisposable
                 throw new ObjectDisposedException("CertificateBuilder");
             }
             if (name == null) throw new ArgumentNullException(nameof(name));
-            byte[] nameBytes = System.Text.Encoding.UTF8.GetBytes(name);
+            byte[] nameBytes = Diplomat.Utf8.Clone(name);
             fixed (byte* namePtr = nameBytes)
             {
                 Raw.CertificateBuilder.SetSubjectDnsName(AsFFI(), new DiplomatSliceU8 { Ptr = namePtr, Len = (nuint)nameBytes.Length });

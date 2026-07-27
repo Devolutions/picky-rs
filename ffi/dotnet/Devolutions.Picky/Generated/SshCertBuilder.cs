@@ -135,7 +135,7 @@ public partial class SshCertBuilder: IDisposable
                 throw new ObjectDisposedException("SshCertBuilder");
             }
             if (keyId == null) throw new ArgumentNullException(nameof(keyId));
-            byte[] keyIdBytes = System.Text.Encoding.UTF8.GetBytes(keyId);
+            byte[] keyIdBytes = Diplomat.Utf8.Clone(keyId);
             fixed (byte* keyIdPtr = keyIdBytes)
             {
                 Raw.SshCertBuilder.SetKeyId(AsFFI(), new DiplomatSliceU8 { Ptr = keyIdPtr, Len = (nuint)keyIdBytes.Length });
@@ -213,7 +213,7 @@ public partial class SshCertBuilder: IDisposable
                 throw new ObjectDisposedException("SshCertBuilder");
             }
             if (comment == null) throw new ArgumentNullException(nameof(comment));
-            byte[] commentBytes = System.Text.Encoding.UTF8.GetBytes(comment);
+            byte[] commentBytes = Diplomat.Utf8.Clone(comment);
             fixed (byte* commentPtr = commentBytes)
             {
                 Raw.SshCertBuilder.SetComment(AsFFI(), new DiplomatSliceU8 { Ptr = commentPtr, Len = (nuint)commentBytes.Length });

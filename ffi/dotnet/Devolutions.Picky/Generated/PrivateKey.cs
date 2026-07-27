@@ -117,7 +117,7 @@ public partial class PrivateKey: IDisposable
         unsafe
         {
             if (pem == null) throw new ArgumentNullException(nameof(pem));
-            byte[] pemBytes = System.Text.Encoding.UTF8.GetBytes(pem);
+            byte[] pemBytes = Diplomat.Utf8.Clone(pem);
             fixed (byte* pemPtr = pemBytes)
             {
                 var result = Raw.PrivateKey.FromPemStr(new DiplomatSliceU8 { Ptr = pemPtr, Len = (nuint)pemBytes.Length });

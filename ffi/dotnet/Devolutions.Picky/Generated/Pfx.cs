@@ -130,7 +130,7 @@ public partial class Pfx: IDisposable
                 throw new ObjectDisposedException("Pfx");
             }
             if (path == null) throw new ArgumentNullException(nameof(path));
-            byte[] pathBytes = System.Text.Encoding.UTF8.GetBytes(path);
+            byte[] pathBytes = Diplomat.Utf8.Clone(path);
             fixed (byte* pathPtr = pathBytes)
             {
                 var result = Raw.Pfx.SaveToFile(AsFFI(), new DiplomatSliceU8 { Ptr = pathPtr, Len = (nuint)pathBytes.Length });

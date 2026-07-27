@@ -84,7 +84,7 @@ public partial class Pem: IDisposable
         {
             if (label == null) throw new ArgumentNullException(nameof(label));
             if (data == null) throw new ArgumentNullException(nameof(data));
-            byte[] labelBytes = System.Text.Encoding.UTF8.GetBytes(label);
+            byte[] labelBytes = Diplomat.Utf8.Clone(label);
             fixed (byte* labelPtr = labelBytes)
             fixed (byte* dataPtr = data)
             {
@@ -107,7 +107,7 @@ public partial class Pem: IDisposable
         unsafe
         {
             if (path == null) throw new ArgumentNullException(nameof(path));
-            byte[] pathBytes = System.Text.Encoding.UTF8.GetBytes(path);
+            byte[] pathBytes = Diplomat.Utf8.Clone(path);
             fixed (byte* pathPtr = pathBytes)
             {
                 var result = Raw.Pem.LoadFromFile(new DiplomatSliceU8 { Ptr = pathPtr, Len = (nuint)pathBytes.Length });
@@ -130,7 +130,7 @@ public partial class Pem: IDisposable
                 throw new ObjectDisposedException("Pem");
             }
             if (path == null) throw new ArgumentNullException(nameof(path));
-            byte[] pathBytes = System.Text.Encoding.UTF8.GetBytes(path);
+            byte[] pathBytes = Diplomat.Utf8.Clone(path);
             fixed (byte* pathPtr = pathBytes)
             {
                 var result = Raw.Pem.SaveToFile(AsFFI(), new DiplomatSliceU8 { Ptr = pathPtr, Len = (nuint)pathBytes.Length });
@@ -153,7 +153,7 @@ public partial class Pem: IDisposable
         unsafe
         {
             if (input == null) throw new ArgumentNullException(nameof(input));
-            byte[] inputBytes = System.Text.Encoding.UTF8.GetBytes(input);
+            byte[] inputBytes = Diplomat.Utf8.Clone(input);
             fixed (byte* inputPtr = inputBytes)
             {
                 var result = Raw.Pem.Parse(new DiplomatSliceU8 { Ptr = inputPtr, Len = (nuint)inputBytes.Length });

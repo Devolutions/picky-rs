@@ -75,7 +75,7 @@ public partial class SshPublicKey: IDisposable
         unsafe
         {
             if (repr == null) throw new ArgumentNullException(nameof(repr));
-            byte[] reprBytes = System.Text.Encoding.UTF8.GetBytes(repr);
+            byte[] reprBytes = Diplomat.Utf8.Clone(repr);
             fixed (byte* reprPtr = reprBytes)
             {
                 var result = Raw.SshPublicKey.Parse(new DiplomatSliceU8 { Ptr = reprPtr, Len = (nuint)reprBytes.Length });

@@ -148,7 +148,7 @@ public partial class PuttyPublicKey: IDisposable
                 throw new ObjectDisposedException("PuttyPublicKey");
             }
             if (comment == null) throw new ArgumentNullException(nameof(comment));
-            byte[] commentBytes = System.Text.Encoding.UTF8.GetBytes(comment);
+            byte[] commentBytes = Diplomat.Utf8.Clone(comment);
             fixed (byte* commentPtr = commentBytes)
             {
                 Raw.PuttyPublicKey* result = Raw.PuttyPublicKey.WithComment(AsFFI(), new DiplomatSliceU8 { Ptr = commentPtr, Len = (nuint)commentBytes.Length });

@@ -84,8 +84,8 @@ public partial class SshPrivateKey: IDisposable
         {
             if (passphrase == null) throw new ArgumentNullException(nameof(passphrase));
             if (comment == null) throw new ArgumentNullException(nameof(comment));
-            byte[] passphraseBytes = System.Text.Encoding.UTF8.GetBytes(passphrase);
-            byte[] commentBytes = System.Text.Encoding.UTF8.GetBytes(comment);
+            byte[] passphraseBytes = Diplomat.Utf8.Clone(passphrase);
+            byte[] commentBytes = Diplomat.Utf8.Clone(comment);
             fixed (byte* passphrasePtr = passphraseBytes)
             fixed (byte* commentPtr = commentBytes)
             {
@@ -109,8 +109,8 @@ public partial class SshPrivateKey: IDisposable
         {
             if (passphrase == null) throw new ArgumentNullException(nameof(passphrase));
             if (comment == null) throw new ArgumentNullException(nameof(comment));
-            byte[] passphraseBytes = System.Text.Encoding.UTF8.GetBytes(passphrase);
-            byte[] commentBytes = System.Text.Encoding.UTF8.GetBytes(comment);
+            byte[] passphraseBytes = Diplomat.Utf8.Clone(passphrase);
+            byte[] commentBytes = Diplomat.Utf8.Clone(comment);
             fixed (byte* passphrasePtr = passphraseBytes)
             fixed (byte* commentPtr = commentBytes)
             {
@@ -134,8 +134,8 @@ public partial class SshPrivateKey: IDisposable
         {
             if (passphrase == null) throw new ArgumentNullException(nameof(passphrase));
             if (comment == null) throw new ArgumentNullException(nameof(comment));
-            byte[] passphraseBytes = System.Text.Encoding.UTF8.GetBytes(passphrase);
-            byte[] commentBytes = System.Text.Encoding.UTF8.GetBytes(comment);
+            byte[] passphraseBytes = Diplomat.Utf8.Clone(passphrase);
+            byte[] commentBytes = Diplomat.Utf8.Clone(comment);
             fixed (byte* passphrasePtr = passphraseBytes)
             fixed (byte* commentPtr = commentBytes)
             {
@@ -161,7 +161,7 @@ public partial class SshPrivateKey: IDisposable
             Raw.Pem* pemRaw = pem.AsFFI();
             if (pemRaw == null) throw new ObjectDisposedException(nameof(Pem));
             if (passphrase == null) throw new ArgumentNullException(nameof(passphrase));
-            byte[] passphraseBytes = System.Text.Encoding.UTF8.GetBytes(passphrase);
+            byte[] passphraseBytes = Diplomat.Utf8.Clone(passphrase);
             fixed (byte* passphrasePtr = passphraseBytes)
             {
                 var result = Raw.SshPrivateKey.FromPem(pemRaw, new DiplomatSliceU8 { Ptr = passphrasePtr, Len = (nuint)passphraseBytes.Length });

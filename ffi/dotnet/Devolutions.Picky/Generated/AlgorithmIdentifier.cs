@@ -88,7 +88,7 @@ public partial class AlgorithmIdentifier: IDisposable
                 throw new ObjectDisposedException("AlgorithmIdentifier");
             }
             if (other == null) throw new ArgumentNullException(nameof(other));
-            byte[] otherBytes = System.Text.Encoding.UTF8.GetBytes(other);
+            byte[] otherBytes = Diplomat.Utf8.Clone(other);
             fixed (byte* otherPtr = otherBytes)
             {
                 var result = Raw.AlgorithmIdentifier.IsA(AsFFI(), new DiplomatSliceU8 { Ptr = otherPtr, Len = (nuint)otherBytes.Length });

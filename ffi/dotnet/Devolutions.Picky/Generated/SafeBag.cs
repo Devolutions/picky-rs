@@ -227,7 +227,7 @@ public partial class SafeBag: IDisposable
                 throw new ObjectDisposedException("SafeBag");
             }
             if (value == null) throw new ArgumentNullException(nameof(value));
-            byte[] valueBytes = System.Text.Encoding.UTF8.GetBytes(value);
+            byte[] valueBytes = Diplomat.Utf8.Clone(value);
             fixed (byte* valuePtr = valueBytes)
             {
                 var result = Raw.SafeBag.ContainsFriendlyName(AsFFI(), new DiplomatSliceU8 { Ptr = valuePtr, Len = (nuint)valueBytes.Length });

@@ -225,7 +225,7 @@ public partial class JwtSig: IDisposable
             if (validator == null) throw new ArgumentNullException(nameof(validator));
             Raw.JwtValidator* validatorRaw = validator.AsFFI();
             if (validatorRaw == null) throw new ObjectDisposedException(nameof(JwtValidator));
-            byte[] compactReprBytes = System.Text.Encoding.UTF8.GetBytes(compactRepr);
+            byte[] compactReprBytes = Diplomat.Utf8.Clone(compactRepr);
             fixed (byte* compactReprPtr = compactReprBytes)
             {
                 var result = Raw.JwtSig.Decode(new DiplomatSliceU8 { Ptr = compactReprPtr, Len = (nuint)compactReprBytes.Length }, publicKeyRaw, validatorRaw);
@@ -249,7 +249,7 @@ public partial class JwtSig: IDisposable
         unsafe
         {
             if (compactRepr == null) throw new ArgumentNullException(nameof(compactRepr));
-            byte[] compactReprBytes = System.Text.Encoding.UTF8.GetBytes(compactRepr);
+            byte[] compactReprBytes = Diplomat.Utf8.Clone(compactRepr);
             fixed (byte* compactReprPtr = compactReprBytes)
             {
                 var result = Raw.JwtSig.DecodeUnchecked(new DiplomatSliceU8 { Ptr = compactReprPtr, Len = (nuint)compactReprBytes.Length });

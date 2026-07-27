@@ -107,7 +107,7 @@ public partial class PuttyPpk: IDisposable
         unsafe
         {
             if (comment == null) throw new ArgumentNullException(nameof(comment));
-            byte[] commentBytes = System.Text.Encoding.UTF8.GetBytes(comment);
+            byte[] commentBytes = Diplomat.Utf8.Clone(comment);
             fixed (byte* commentPtr = commentBytes)
             {
                 var result = Raw.PuttyPpk.GenerateRsa(bits, new DiplomatSliceU8 { Ptr = commentPtr, Len = (nuint)commentBytes.Length });
@@ -129,7 +129,7 @@ public partial class PuttyPpk: IDisposable
         unsafe
         {
             if (comment == null) throw new ArgumentNullException(nameof(comment));
-            byte[] commentBytes = System.Text.Encoding.UTF8.GetBytes(comment);
+            byte[] commentBytes = Diplomat.Utf8.Clone(comment);
             fixed (byte* commentPtr = commentBytes)
             {
                 var result = Raw.PuttyPpk.GenerateEc(curve, new DiplomatSliceU8 { Ptr = commentPtr, Len = (nuint)commentBytes.Length });
@@ -151,7 +151,7 @@ public partial class PuttyPpk: IDisposable
         unsafe
         {
             if (comment == null) throw new ArgumentNullException(nameof(comment));
-            byte[] commentBytes = System.Text.Encoding.UTF8.GetBytes(comment);
+            byte[] commentBytes = Diplomat.Utf8.Clone(comment);
             fixed (byte* commentPtr = commentBytes)
             {
                 var result = Raw.PuttyPpk.GenerateEd25519(new DiplomatSliceU8 { Ptr = commentPtr, Len = (nuint)commentBytes.Length });
@@ -200,7 +200,7 @@ public partial class PuttyPpk: IDisposable
         unsafe
         {
             if (ppk == null) throw new ArgumentNullException(nameof(ppk));
-            byte[] ppkBytes = System.Text.Encoding.UTF8.GetBytes(ppk);
+            byte[] ppkBytes = Diplomat.Utf8.Clone(ppk);
             fixed (byte* ppkPtr = ppkBytes)
             {
                 var result = Raw.PuttyPpk.Parse(new DiplomatSliceU8 { Ptr = ppkPtr, Len = (nuint)ppkBytes.Length });
@@ -247,7 +247,7 @@ public partial class PuttyPpk: IDisposable
                 throw new ObjectDisposedException("PuttyPpk");
             }
             if (passphrase == null) throw new ArgumentNullException(nameof(passphrase));
-            byte[] passphraseBytes = System.Text.Encoding.UTF8.GetBytes(passphrase);
+            byte[] passphraseBytes = Diplomat.Utf8.Clone(passphrase);
             fixed (byte* passphrasePtr = passphraseBytes)
             {
                 var result = Raw.PuttyPpk.ToOpenssh(AsFFI(), new DiplomatSliceU8 { Ptr = passphrasePtr, Len = (nuint)passphraseBytes.Length });
@@ -416,7 +416,7 @@ public partial class PuttyPpk: IDisposable
                 throw new ObjectDisposedException("PuttyPpk");
             }
             if (comment == null) throw new ArgumentNullException(nameof(comment));
-            byte[] commentBytes = System.Text.Encoding.UTF8.GetBytes(comment);
+            byte[] commentBytes = Diplomat.Utf8.Clone(comment);
             fixed (byte* commentPtr = commentBytes)
             {
                 var result = Raw.PuttyPpk.WithComment(AsFFI(), new DiplomatSliceU8 { Ptr = commentPtr, Len = (nuint)commentBytes.Length });
@@ -496,7 +496,7 @@ public partial class PuttyPpk: IDisposable
                 throw new ObjectDisposedException("PuttyPpk");
             }
             if (passphrase == null) throw new ArgumentNullException(nameof(passphrase));
-            byte[] passphraseBytes = System.Text.Encoding.UTF8.GetBytes(passphrase);
+            byte[] passphraseBytes = Diplomat.Utf8.Clone(passphrase);
             fixed (byte* passphrasePtr = passphraseBytes)
             {
                 var result = Raw.PuttyPpk.Decrypt(AsFFI(), new DiplomatSliceU8 { Ptr = passphrasePtr, Len = (nuint)passphraseBytes.Length });
@@ -526,7 +526,7 @@ public partial class PuttyPpk: IDisposable
             if (config == null) throw new ArgumentNullException(nameof(config));
             Raw.PuttyPpkEncryptionConfig* configRaw = config.AsFFI();
             if (configRaw == null) throw new ObjectDisposedException(nameof(PuttyPpkEncryptionConfig));
-            byte[] passphraseBytes = System.Text.Encoding.UTF8.GetBytes(passphrase);
+            byte[] passphraseBytes = Diplomat.Utf8.Clone(passphrase);
             fixed (byte* passphrasePtr = passphraseBytes)
             {
                 var result = Raw.PuttyPpk.Encrypt(AsFFI(), new DiplomatSliceU8 { Ptr = passphrasePtr, Len = (nuint)passphraseBytes.Length }, configRaw);

@@ -78,7 +78,7 @@ public partial class DirectoryName: IDisposable
         unsafe
         {
             if (name == null) throw new ArgumentNullException(nameof(name));
-            byte[] nameBytes = System.Text.Encoding.UTF8.GetBytes(name);
+            byte[] nameBytes = Diplomat.Utf8.Clone(name);
             fixed (byte* namePtr = nameBytes)
             {
                 Raw.DirectoryName* result = Raw.DirectoryName.NewCommonName(new DiplomatSliceU8 { Ptr = namePtr, Len = (nuint)nameBytes.Length });
@@ -113,7 +113,7 @@ public partial class DirectoryName: IDisposable
                 throw new ObjectDisposedException("DirectoryName");
             }
             if (value == null) throw new ArgumentNullException(nameof(value));
-            byte[] valueBytes = System.Text.Encoding.UTF8.GetBytes(value);
+            byte[] valueBytes = Diplomat.Utf8.Clone(value);
             fixed (byte* valuePtr = valueBytes)
             {
                 Raw.DirectoryName.AddAttr(AsFFI(), attr, new DiplomatSliceU8 { Ptr = valuePtr, Len = (nuint)valueBytes.Length });
@@ -132,7 +132,7 @@ public partial class DirectoryName: IDisposable
                 throw new ObjectDisposedException("DirectoryName");
             }
             if (email == null) throw new ArgumentNullException(nameof(email));
-            byte[] emailBytes = System.Text.Encoding.UTF8.GetBytes(email);
+            byte[] emailBytes = Diplomat.Utf8.Clone(email);
             fixed (byte* emailPtr = emailBytes)
             {
                 var result = Raw.DirectoryName.AddEmail(AsFFI(), new DiplomatSliceU8 { Ptr = emailPtr, Len = (nuint)emailBytes.Length });

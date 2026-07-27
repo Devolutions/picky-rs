@@ -83,7 +83,7 @@ public partial class Pkcs12Attribute: IDisposable
         unsafe
         {
             if (name == null) throw new ArgumentNullException(nameof(name));
-            byte[] nameBytes = System.Text.Encoding.UTF8.GetBytes(name);
+            byte[] nameBytes = Diplomat.Utf8.Clone(name);
             fixed (byte* namePtr = nameBytes)
             {
                 var result = Raw.Pkcs12Attribute.NewFriendlyName(new DiplomatSliceU8 { Ptr = namePtr, Len = (nuint)nameBytes.Length });
