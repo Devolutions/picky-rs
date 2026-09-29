@@ -4,6 +4,7 @@ pub mod ffi {
     use diplomat_runtime::DiplomatWrite;
 
     #[diplomat::opaque_mut]
+    #[diplomat::attr(dotnet, manually_disposable)]
     pub struct Argon2Params {
         m_cost: u32,
         t_cost: u32,
@@ -54,6 +55,7 @@ pub mod ffi {
     }
 
     #[diplomat::opaque]
+    #[diplomat::attr(dotnet, manually_disposable)]
     pub struct Argon2(pub argon2::Argon2<'static>);
 
     impl Argon2 {

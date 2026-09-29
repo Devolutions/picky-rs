@@ -101,6 +101,7 @@ pub mod ffi {
     ///
     /// This is a JWS (JSON Web Signature) structure with JWT claims contained in a JSON payload.
     #[diplomat::opaque]
+    #[diplomat::attr(dotnet, manually_disposable)]
     pub struct JwtSig(pub(crate) jwt::CheckedJwtSig<serde_json::Value>);
 
     impl JwtSig {
@@ -173,6 +174,7 @@ pub mod ffi {
     }
 
     #[diplomat::opaque_mut]
+    #[diplomat::attr(dotnet, manually_disposable)]
     pub struct JwtSigBuilder(pub(crate) super::SigBuilderInner);
 
     impl JwtSigBuilder {
@@ -271,6 +273,7 @@ pub mod ffi {
     }
 
     #[diplomat::opaque]
+    #[diplomat::attr(dotnet, manually_disposable)]
     pub struct JwtValidator(jwt::JwtValidator);
 
     impl JwtValidator {

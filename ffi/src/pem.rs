@@ -7,6 +7,7 @@ pub mod ffi {
 
     ///  PEM object.
     #[diplomat::opaque]
+    #[diplomat::attr(dotnet, manually_disposable)]
     pub struct Pem(pub picky::pem::Pem<'static>);
 
     impl Pem {

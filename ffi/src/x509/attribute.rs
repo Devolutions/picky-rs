@@ -11,6 +11,7 @@ pub mod ffi {
     use std::fmt::Write;
 
     #[diplomat::opaque]
+    #[diplomat::attr(dotnet, manually_disposable)]
     pub struct Attribute(pub picky_asn1_x509::Attribute);
 
     impl Attribute {
@@ -28,6 +29,7 @@ pub mod ffi {
     }
 
     #[diplomat::opaque_mut]
+    #[diplomat::attr(dotnet, manually_disposable)]
     pub struct AttributeIterator(pub Vec<Attribute>);
 
     impl AttributeIterator {
@@ -37,6 +39,7 @@ pub mod ffi {
     }
 
     #[diplomat::opaque]
+    #[diplomat::attr(dotnet, manually_disposable)]
     pub struct AttributeValues(pub picky_asn1_x509::AttributeValues);
 
     pub enum AttributeValueType {
@@ -142,6 +145,7 @@ pub mod ffi {
     }
 
     #[diplomat::opaque]
+    #[diplomat::attr(dotnet, manually_disposable)]
     pub struct SpcSpOpusInfo(picky_asn1_x509::pkcs7::content_info::SpcSpOpusInfo);
 
     impl SpcSpOpusInfo {
@@ -163,6 +167,7 @@ pub mod ffi {
     }
 
     #[diplomat::opaque]
+    #[diplomat::attr(dotnet, manually_disposable)]
     pub struct SpcString(picky_asn1_x509::pkcs7::content_info::SpcString);
 
     pub enum SpcStringType {
@@ -206,6 +211,7 @@ pub mod ffi {
     }
 
     #[diplomat::opaque] // TODO
+    #[diplomat::attr(dotnet, manually_disposable)]
     pub struct SpcLink(picky_asn1_x509::pkcs7::content_info::SpcLink);
 
     pub enum SpcLinkType {
@@ -258,6 +264,7 @@ pub mod ffi {
     }
 
     #[diplomat::opaque]
+    #[diplomat::attr(dotnet, manually_disposable)]
     pub struct SpcSerializedObject(picky_asn1_x509::pkcs7::content_info::SpcSerializedObject);
 
     impl SpcSerializedObject {
@@ -273,6 +280,7 @@ pub mod ffi {
     }
 
     #[diplomat::opaque_mut]
+    #[diplomat::attr(dotnet, manually_disposable)]
     pub struct SpcSpOpusInfoIterator(pub Vec<SpcSpOpusInfo>);
 
     impl SpcSpOpusInfoIterator {
@@ -285,6 +293,7 @@ pub mod ffi {
     // AttributeTypeAndValue
 
     #[diplomat::opaque_mut]
+    #[diplomat::attr(dotnet, manually_disposable)]
     pub struct AttributeTypeAndValueIterator(pub Vec<AttributeTypeAndValue>);
 
     impl AttributeTypeAndValueIterator {
@@ -294,6 +303,7 @@ pub mod ffi {
     }
 
     #[diplomat::opaque_mut]
+    #[diplomat::attr(dotnet, manually_disposable)]
     pub struct AttributeTypeAndValueNestedIterator(pub Vec<AttributeTypeAndValueIterator>);
 
     impl AttributeTypeAndValueNestedIterator {
@@ -303,6 +313,7 @@ pub mod ffi {
     }
 
     #[diplomat::opaque]
+    #[diplomat::attr(dotnet, manually_disposable)]
     pub struct AttributeTypeAndValue(pub picky_asn1_x509::attribute_type_and_value::AttributeTypeAndValue);
 
     impl AttributeTypeAndValue {
@@ -320,6 +331,7 @@ pub mod ffi {
     }
 
     #[diplomat::opaque]
+    #[diplomat::attr(dotnet, manually_disposable)]
     pub struct AttributeTypeAndValueParameters(
         pub picky_asn1_x509::attribute_type_and_value::AttributeTypeAndValueParameters,
     );
@@ -508,6 +520,7 @@ pub mod ffi {
     // UnsignedAttribute
 
     #[diplomat::opaque]
+    #[diplomat::attr(dotnet, manually_disposable)]
     pub struct UnsignedAttribute(pub picky_asn1_x509::signer_info::UnsignedAttribute);
 
     impl UnsignedAttribute {
@@ -525,6 +538,7 @@ pub mod ffi {
     }
 
     #[diplomat::opaque_mut]
+    #[diplomat::attr(dotnet, manually_disposable)]
     pub struct UnsignedAttributeIterator(pub Vec<UnsignedAttribute>);
 
     impl UnsignedAttributeIterator {
@@ -534,6 +548,7 @@ pub mod ffi {
     }
 
     #[diplomat::opaque]
+    #[diplomat::attr(dotnet, manually_disposable)]
     pub struct UnsignedAttributeValue(pub picky_asn1_x509::signer_info::UnsignedAttributeValue);
 
     pub enum UnsignedAttributeValueType {
@@ -575,6 +590,7 @@ pub mod ffi {
     }
 
     #[diplomat::opaque_mut]
+    #[diplomat::attr(dotnet, manually_disposable)]
     pub struct MsCounterSignIterator(pub Vec<MsCounterSign>);
 
     impl MsCounterSignIterator {
@@ -584,6 +600,7 @@ pub mod ffi {
     }
 
     #[diplomat::opaque]
+    #[diplomat::attr(dotnet, manually_disposable)]
     pub struct MsCounterSign(picky_asn1_x509::Pkcs7Certificate);
 
     impl MsCounterSign {
@@ -601,6 +618,7 @@ pub mod ffi {
     }
 
     #[diplomat::opaque_mut]
+    #[diplomat::attr(dotnet, manually_disposable)]
     pub struct SignedData(pub picky_asn1_x509::pkcs7::signed_data::SignedData);
 
     impl SignedData {
@@ -642,6 +660,7 @@ pub mod ffi {
     }
 
     #[diplomat::opaque]
+    #[diplomat::attr(dotnet, manually_disposable)]
     pub struct EncapsulatedContentInfo(pub picky_asn1_x509::content_info::EncapsulatedContentInfo);
 
     impl EncapsulatedContentInfo {
@@ -653,6 +672,7 @@ pub mod ffi {
     }
 
     #[diplomat::opaque_mut]
+    #[diplomat::attr(dotnet, manually_disposable)]
     pub struct CertificateChoicesIterator(pub picky_asn1_x509::signed_data::CertificateSet);
 
     impl CertificateChoicesIterator {
@@ -662,6 +682,7 @@ pub mod ffi {
     }
 
     #[diplomat::opaque]
+    #[diplomat::attr(dotnet, manually_disposable)]
     pub struct CertificateChoices(pub picky_asn1_x509::signed_data::CertificateChoices);
 
     impl CertificateChoices {
@@ -692,6 +713,7 @@ pub mod ffi {
     }
 
     #[diplomat::opaque_mut]
+    #[diplomat::attr(dotnet, manually_disposable)]
     pub struct RevocationInfoChoiceIterator(pub picky_asn1_x509::crls::RevocationInfoChoices);
 
     impl RevocationInfoChoiceIterator {
@@ -701,6 +723,7 @@ pub mod ffi {
     }
 
     #[diplomat::opaque]
+    #[diplomat::attr(dotnet, manually_disposable)]
     pub struct RevocationInfoChoice(pub picky_asn1_x509::crls::RevocationInfoChoice);
 
     impl RevocationInfoChoice {
@@ -714,6 +737,7 @@ pub mod ffi {
     }
 
     #[diplomat::opaque]
+    #[diplomat::attr(dotnet, manually_disposable)]
     pub struct CertificateList(pub picky_asn1_x509::crls::CertificateList);
 
     impl CertificateList {
@@ -733,6 +757,7 @@ pub mod ffi {
         }
     }
     #[diplomat::opaque]
+    #[diplomat::attr(dotnet, manually_disposable)]
     pub struct TbsCertList(pub picky_asn1_x509::crls::TbsCertList);
 
     impl TbsCertList {
@@ -804,6 +829,7 @@ pub mod ffi {
     }
 
     #[diplomat::opaque]
+    #[diplomat::attr(dotnet, manually_disposable)]
     pub struct RevokedCertificate(picky_asn1_x509::crls::RevokedCertificate);
 
     impl RevokedCertificate {
@@ -833,6 +859,7 @@ pub mod ffi {
     }
 
     #[diplomat::opaque_mut]
+    #[diplomat::attr(dotnet, manually_disposable)]
     pub struct RevokedCertificateIterator(pub Vec<RevokedCertificate>);
 
     impl RevokedCertificateIterator {

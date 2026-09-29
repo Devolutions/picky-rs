@@ -67,6 +67,7 @@ pub mod ffi {
 
     /// SSH Public Key.
     #[diplomat::opaque]
+    #[diplomat::attr(dotnet, manually_disposable)]
     pub struct SshPublicKey(pub ssh::SshPublicKey);
 
     impl SshPublicKey {
@@ -113,6 +114,7 @@ pub mod ffi {
 
     /// SSH Private Key.
     #[diplomat::opaque]
+    #[diplomat::attr(dotnet, manually_disposable)]
     pub struct SshPrivateKey(pub ssh::SshPrivateKey);
 
     impl SshPrivateKey {
@@ -271,6 +273,7 @@ pub mod ffi {
 
     /// SSH Certificate Builder.
     #[diplomat::opaque]
+    #[diplomat::attr(dotnet, manually_disposable)]
     pub struct SshCertBuilder(pub ssh::SshCertificateBuilder);
 
     impl SshCertBuilder {
@@ -345,6 +348,7 @@ pub mod ffi {
     }
 
     #[diplomat::opaque]
+    #[diplomat::attr(dotnet, manually_disposable)]
     pub struct SshCert(pub ssh::SshCertificate);
 
     impl SshCert {

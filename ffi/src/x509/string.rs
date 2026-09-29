@@ -6,6 +6,7 @@ pub mod ffi {
     use std::fmt::Write;
 
     #[diplomat::opaque]
+    #[diplomat::attr(dotnet, manually_disposable)]
     pub struct DirectoryString(pub picky_asn1_x509::directory_string::DirectoryString);
 
     pub enum DirectoryStringType {

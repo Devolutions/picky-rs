@@ -5,6 +5,7 @@ pub mod ffi {
 
     /// UTC date and time.
     #[diplomat::opaque]
+    #[diplomat::attr(dotnet, manually_disposable)]
     pub struct UtcDate(pub date::UtcDate);
 
     impl UtcDate {

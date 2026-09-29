@@ -7,6 +7,7 @@ pub mod ffi {
     use std::fmt::Write;
 
     #[diplomat::opaque]
+    #[diplomat::attr(dotnet, manually_disposable)]
     pub struct SignerInfo(pub picky_asn1_x509::signer_info::SignerInfo);
 
     pub enum CmsVersion {
@@ -67,6 +68,7 @@ pub mod ffi {
     }
 
     #[diplomat::opaque]
+    #[diplomat::attr(dotnet, manually_disposable)]
     pub struct SingerIdentifier(pub picky_asn1_x509::signer_info::SignerIdentifier);
 
     impl SingerIdentifier {
@@ -93,6 +95,7 @@ pub mod ffi {
     }
 
     #[diplomat::opaque]
+    #[diplomat::attr(dotnet, manually_disposable)]
     pub struct IssuerAndSerialNumber(pub picky_asn1_x509::signer_info::IssuerAndSerialNumber);
 
     impl IssuerAndSerialNumber {
@@ -105,6 +108,7 @@ pub mod ffi {
     }
 
     #[diplomat::opaque_mut]
+    #[diplomat::attr(dotnet, manually_disposable)]
     pub struct SignerInfoIterator(pub Vec<SignerInfo>);
 
     impl SignerInfoIterator {

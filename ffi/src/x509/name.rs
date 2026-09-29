@@ -11,6 +11,7 @@ pub mod ffi {
     use std::str::FromStr;
 
     #[diplomat::opaque_mut]
+    #[diplomat::attr(dotnet, manually_disposable)]
     pub struct GeneralNameIterator(pub Vec<GeneralName>);
 
     impl GeneralNameIterator {
@@ -20,6 +21,7 @@ pub mod ffi {
     }
 
     #[diplomat::opaque]
+    #[diplomat::attr(dotnet, manually_disposable)]
     pub struct GeneralName(pub picky_asn1_x509::name::GeneralName);
 
     pub enum GeneralNameType {
@@ -134,6 +136,7 @@ pub mod ffi {
     }
 
     #[diplomat::opaque]
+    #[diplomat::attr(dotnet, manually_disposable)]
     pub struct EdiPartyName(pub picky_asn1_x509::name::EdiPartyName);
 
     impl EdiPartyName {
@@ -152,6 +155,7 @@ pub mod ffi {
     }
 
     #[diplomat::opaque]
+    #[diplomat::attr(dotnet, manually_disposable)]
     pub struct OtherName(pub picky_asn1_x509::name::OtherName);
 
     impl OtherName {
@@ -184,9 +188,11 @@ pub mod ffi {
     }
 
     #[diplomat::opaque_mut]
+    #[diplomat::attr(dotnet, manually_disposable)]
     pub struct DirectoryName(pub picky::x509::name::DirectoryName);
 
     #[diplomat::opaque]
+    #[diplomat::attr(dotnet, manually_disposable)]
     pub struct DirectoryNameIterator(pub Vec<DirectoryName>);
 
     impl DirectoryName {

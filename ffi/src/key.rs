@@ -98,6 +98,7 @@ pub mod ffi {
     }
 
     #[diplomat::opaque]
+    #[diplomat::attr(dotnet, manually_disposable)]
     pub struct PrivateKey(pub picky::key::PrivateKey);
 
     impl PrivateKey {
@@ -169,6 +170,7 @@ pub mod ffi {
     }
 
     #[diplomat::opaque]
+    #[diplomat::attr(dotnet, manually_disposable)]
     pub struct PublicKey(pub picky::key::PublicKey);
 
     impl PublicKey {

@@ -2,6 +2,7 @@
 pub mod ffi {
 
     #[diplomat::opaque]
+    #[diplomat::attr(dotnet, manually_disposable)]
     pub struct UTCTime(pub picky_asn1::date::UTCTime);
 
     impl UTCTime {
@@ -37,6 +38,7 @@ pub mod ffi {
     }
 
     #[diplomat::opaque_mut]
+    #[diplomat::attr(dotnet, manually_disposable)]
     pub struct UTCTimeIterator(pub Vec<UTCTime>);
 
     impl UTCTimeIterator {
@@ -46,6 +48,7 @@ pub mod ffi {
     }
 
     #[diplomat::opaque]
+    #[diplomat::attr(dotnet, manually_disposable)]
     pub struct Time(pub picky_asn1_x509::validity::Time);
 
     impl Time {

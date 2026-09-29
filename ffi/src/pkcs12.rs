@@ -14,6 +14,7 @@ pub mod ffi {
 
     /// Encryption mode to use for the PFX file
     #[diplomat::opaque]
+    #[diplomat::attr(dotnet, manually_disposable)]
     pub struct Pkcs12Encryption(super::InnerPkcs12Encryption);
 
     /// Hashing algorithm used for MAC or KDF in PFX file
@@ -59,6 +60,7 @@ pub mod ffi {
     }
 
     #[diplomat::opaque]
+    #[diplomat::attr(dotnet, manually_disposable)]
     pub struct Pkcs12MacAlgorithmHmac(pub(crate) pkcs12::Pkcs12MacAlgorithmHmac);
 
     impl Pkcs12MacAlgorithmHmac {
@@ -81,6 +83,7 @@ pub mod ffi {
     }
 
     #[diplomat::opaque_mut]
+    #[diplomat::attr(dotnet, manually_disposable)]
     pub struct Pkcs12ParsingParams(pub(crate) pkcs12::Pkcs12ParsingParams);
 
     impl Pkcs12ParsingParams {
@@ -114,6 +117,7 @@ pub mod ffi {
 
     /// Crypto context to use when building a PFX.
     #[diplomat::opaque]
+    #[diplomat::attr(dotnet, manually_disposable)]
     pub struct Pkcs12CryptoContext(pub(crate) Arc<Mutex<pkcs12::Pkcs12CryptoContext>>);
 
     impl Pkcs12CryptoContext {
@@ -138,6 +142,7 @@ pub mod ffi {
 
     /// Attributes which can be used to store additional information about safe (e.g. friendly name, key ID).
     #[diplomat::opaque]
+    #[diplomat::attr(dotnet, manually_disposable)]
     pub struct Pkcs12Attribute(pub(crate) pkcs12::Pkcs12Attribute);
 
     impl Pkcs12Attribute {
@@ -179,6 +184,7 @@ pub mod ffi {
     }
 
     #[diplomat::opaque_mut]
+    #[diplomat::attr(dotnet, manually_disposable)]
     pub struct Pkcs12AttributeIterator(pub(crate) Box<dyn Iterator<Item = pkcs12::Pkcs12Attribute>>);
 
     impl Pkcs12AttributeIterator {
@@ -196,6 +202,7 @@ pub mod ffi {
 
     /// PFX safe bag, the polymorphic container for all the data in a PKCS12 archive.
     #[diplomat::opaque_mut]
+    #[diplomat::attr(dotnet, manually_disposable)]
     pub struct SafeBag(pub(crate) pkcs12::SafeBag);
 
     impl SafeBag {
@@ -302,6 +309,7 @@ pub mod ffi {
     }
 
     #[diplomat::opaque_mut]
+    #[diplomat::attr(dotnet, manually_disposable)]
     pub struct SafeBagIterator(pub(crate) Box<dyn Iterator<Item = pkcs12::SafeBag>>);
 
     impl SafeBagIterator {
@@ -312,6 +320,7 @@ pub mod ffi {
 
     /// PFX (PKCS12 archive) builder.
     #[diplomat::opaque_mut]
+    #[diplomat::attr(dotnet, manually_disposable)]
     pub struct PfxBuilder {
         safe_bags_acc: Vec<pkcs12::SafeBag>,
         safe_contents: Vec<pkcs12::SafeContents>,
@@ -394,6 +403,7 @@ pub mod ffi {
 
     /// A PKCS12 archive.
     #[diplomat::opaque]
+    #[diplomat::attr(dotnet, manually_disposable)]
     pub struct Pfx(pub(crate) pkcs12::Pfx);
 
     impl Pfx {

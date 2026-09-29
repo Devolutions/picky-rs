@@ -39,19 +39,25 @@ public partial class PublicKey
     {
         unsafe
         {
-            if (_inner.IsNull)
-            {
-                throw new ObjectDisposedException("PublicKey");
-            }
-
-            nuint count = PublicKey_pkcs1_encoded_len(_inner.Ptr);
-
-            byte[] pkcs1 = new byte[count];
+            BorrowLease<Raw.PublicKey>? selfLease = null;
             Raw.PickyError* error;
-
-            fixed (byte* pkcs1Ptr = pkcs1)
+            byte[] pkcs1;
+            try
             {
-                error = PublicKey_to_pkcs1(_inner.Ptr, pkcs1Ptr, count);
+                selfLease = _diplomatHandle.Lease(BorrowKind.Shared);
+
+                nuint count = PublicKey_pkcs1_encoded_len(selfLease.Ptr);
+
+                pkcs1 = new byte[count];
+
+                fixed (byte* pkcs1Ptr = pkcs1)
+                {
+                    error = PublicKey_to_pkcs1(selfLease.Ptr, pkcs1Ptr, count);
+                }
+            }
+            finally
+            {
+                selfLease?.Release();
             }
 
             if (error != null)

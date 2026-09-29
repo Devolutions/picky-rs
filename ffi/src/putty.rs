@@ -112,6 +112,7 @@ pub mod ffi {
     /// - Newly generated keys are always unencrypted. They should be encrypted via `PuttyPpk::encrypt`
     ///   when required
     #[diplomat::opaque]
+    #[diplomat::attr(dotnet, manually_disposable)]
     pub struct PuttyPpk(picky::putty::Ppk);
 
     impl PuttyPpk {
@@ -261,6 +262,7 @@ pub mod ffi {
     /// - Although top-level containeris similar to PEM, it is not compatible with it because of
     ///   additional comment field after the header.
     #[diplomat::opaque]
+    #[diplomat::attr(dotnet, manually_disposable)]
     pub struct PuttyPublicKey(picky::putty::PuttyPublicKey);
 
     impl PuttyPublicKey {
@@ -306,6 +308,7 @@ pub mod ffi {
 
     /// Argon2 key derivation function parameters.
     #[diplomat::opaque]
+    #[diplomat::attr(dotnet, manually_disposable)]
     pub struct PuttyArgon2Params(picky::putty::Argon2Params);
 
     impl PuttyArgon2Params {
@@ -341,6 +344,7 @@ pub mod ffi {
     ///
     /// Defaults are the same as in PuTTY.
     #[diplomat::opaque]
+    #[diplomat::attr(dotnet, manually_disposable)]
     pub struct PuttyPpkEncryptionConfig(picky::putty::PpkEncryptionConfig);
 
     impl PuttyPpkEncryptionConfig {
@@ -359,6 +363,7 @@ pub mod ffi {
     ///
     /// Could be constructed via `PuttyPpkEncryptionConfig::builder()`.
     #[diplomat::opaque_mut]
+    #[diplomat::attr(dotnet, manually_disposable)]
     pub struct PuttyPpkEncryptionConfigBuilder(picky::putty::PpkEncryptionConfigBuilder);
 
     impl PuttyPpkEncryptionConfigBuilder {

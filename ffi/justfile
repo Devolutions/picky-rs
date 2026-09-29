@@ -16,11 +16,11 @@ default: bindings
 # A Devolutions fork tag, not a branch or a bare rev: a tag is a ref, so its
 # commit survives git GC even after the fork's integration branch is rebased or
 # reset. This tag is identical to upstream rust-diplomat/diplomat main — every
-# .NET fix we needed is merged there now. It exists only because no crates.io
-# release contains the .NET backend yet: diplomat-tool 0.15.0 predates it.
-# Switch to a plain crates.io version once upstream ships 0.16.
+# .NET fix we needed is merged there now. It exists only because the crates.io
+# 0.16.1 release predates the .NET lifetime rework. Switch to a plain crates.io
+# version once upstream ships a release that contains it.
 diplomat_repo := "https://github.com/Devolutions/diplomat"
-diplomat_tag  := "0.15.0-devo.3"
+diplomat_tag  := "0.16.1-devo.2"
 
 # diplomat-tool's `hir` codegen uses `if let` guards, which are still nightly-only.
 diplomat-install:

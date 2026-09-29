@@ -229,6 +229,7 @@ pub mod ffi {
 
     /// Stringified Picky error along with an error kind.
     #[diplomat::opaque]
+    #[diplomat::attr(dotnet, manually_disposable)]
     pub struct PickyError(pub(super) super::PickyErrorInner);
 
     impl PickyError {

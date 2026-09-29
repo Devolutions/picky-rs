@@ -33,6 +33,7 @@ pub mod ffi {
     }
 
     #[diplomat::opaque_mut]
+    #[diplomat::attr(dotnet, manually_disposable)]
     pub struct ExtensionIterator(pub Vec<Extension>);
 
     impl ExtensionIterator {
@@ -42,6 +43,7 @@ pub mod ffi {
     }
 
     #[diplomat::opaque]
+    #[diplomat::attr(dotnet, manually_disposable)]
     pub struct ExtensionView<'a>(pub picky_asn1_x509::extension::ExtensionView<'a>);
 
     pub enum ExtensionViewType {
@@ -160,6 +162,7 @@ pub mod ffi {
     }
 
     #[diplomat::opaque_mut]
+    #[diplomat::attr(dotnet, manually_disposable)]
     pub struct OidIterator(pub Vec<String>);
 
     impl OidIterator {
@@ -171,6 +174,7 @@ pub mod ffi {
     }
 
     #[diplomat::opaque]
+    #[diplomat::attr(dotnet, manually_disposable)]
     pub struct BasicConstraints(pub picky_asn1_x509::BasicConstraints);
 
     impl BasicConstraints {
@@ -195,6 +199,7 @@ pub mod ffi {
 
     ///TODO: this could be fixed with future diplomat-tool Diplomat disallow Opion<T> where T is a primitive type, so we need to wrap it in a pointer
     #[diplomat::opaque]
+    #[diplomat::attr(dotnet, manually_disposable)]
     pub struct U8(pub u8);
 
     impl U8 {
@@ -205,6 +210,7 @@ pub mod ffi {
     }
 
     #[diplomat::opaque]
+    #[diplomat::attr(dotnet, manually_disposable)]
     pub struct AuthorityKeyIdentifier(pub picky_asn1_x509::AuthorityKeyIdentifier);
 
     impl AuthorityKeyIdentifier {

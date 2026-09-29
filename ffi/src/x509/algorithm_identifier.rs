@@ -31,6 +31,7 @@ pub mod ffi {
 
     /// TODO/FIXME: Is having a reference here safe? We perhaps need to clone the parameters.
     #[diplomat::opaque]
+    #[diplomat::attr(dotnet, manually_disposable)]
     pub struct AlgorithmIdentifierParameters<'a>(pub &'a picky_asn1_x509::AlgorithmIdentifierParameters);
 
     pub enum AlgorithmIdentifierParametersType {
@@ -84,12 +85,15 @@ pub mod ffi {
     }
 
     #[diplomat::opaque]
+    #[diplomat::attr(dotnet, manually_disposable)]
     pub struct AesParameters(pub picky_asn1_x509::AesParameters);
 
     #[diplomat::opaque]
+    #[diplomat::attr(dotnet, manually_disposable)]
     pub struct EcParameters(pub picky_asn1_x509::EcParameters);
 
     #[diplomat::opaque]
+    #[diplomat::attr(dotnet, manually_disposable)]
     pub struct RsassaPssParameters(pub picky_asn1_x509::RsassaPssParams);
 
     pub enum AesParametersType {
@@ -128,9 +132,11 @@ pub mod ffi {
     }
 
     #[diplomat::opaque]
+    #[diplomat::attr(dotnet, manually_disposable)]
     pub struct AesAuthEncParams(pub picky_asn1_x509::AesAuthEncParams);
 
     #[diplomat::opaque_mut]
+    #[diplomat::attr(dotnet, manually_disposable)]
     pub struct AlgorithmIdentifierIterator(pub Vec<picky::AlgorithmIdentifier>);
 
     impl AlgorithmIdentifierIterator {

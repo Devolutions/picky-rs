@@ -63,6 +63,7 @@ pub mod ffi {
     }
 
     #[diplomat::opaque]
+    #[diplomat::attr(dotnet, manually_disposable)]
     pub struct Cert(pub certificate::Cert);
 
     impl Cert {
@@ -134,6 +135,7 @@ pub mod ffi {
     }
 
     #[diplomat::opaque]
+    #[diplomat::attr(dotnet, manually_disposable)]
     pub struct CertificateBuilder(RefCell<super::CertificateBuilderInner>);
 
     impl CertificateBuilder {
@@ -242,6 +244,7 @@ pub mod ffi {
     }
 
     #[diplomat::opaque_mut]
+    #[diplomat::attr(dotnet, manually_disposable)]
     pub struct CertIterator(pub Vec<certificate::Cert>);
 
     impl CertIterator {

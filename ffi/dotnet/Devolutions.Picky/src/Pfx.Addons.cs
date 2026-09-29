@@ -39,19 +39,25 @@ public partial class Pfx
     {
         unsafe
         {
-            if (_inner.IsNull)
-            {
-                throw new ObjectDisposedException("Pfx");
-            }
-
-            nuint count = Pfx_der_encoded_len(_inner.Ptr);
-
-            byte[] der = new byte[count];
+            BorrowLease<Raw.Pfx>? selfLease = null;
             Raw.PickyError* error;
-
-            fixed (byte* derPtr = der)
+            byte[] der;
+            try
             {
-                error = Pfx_to_der(_inner.Ptr, derPtr, count);
+                selfLease = _diplomatHandle.Lease(BorrowKind.Shared);
+
+                nuint count = Pfx_der_encoded_len(selfLease.Ptr);
+
+                der = new byte[count];
+
+                fixed (byte* derPtr = der)
+                {
+                    error = Pfx_to_der(selfLease.Ptr, derPtr, count);
+                }
+            }
+            finally
+            {
+                selfLease?.Release();
             }
 
             if (error != null)

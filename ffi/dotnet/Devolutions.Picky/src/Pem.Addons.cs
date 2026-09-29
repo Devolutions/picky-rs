@@ -22,18 +22,24 @@ public partial class Pem
     {
         unsafe
         {
-            if (_inner.IsNull)
+            // The lease keeps the Pem alive and unmutated until the peeked bytes are copied.
+            BorrowLease<Raw.Pem>? selfLease = null;
+            try
             {
-                throw new ObjectDisposedException("Pem");
+                selfLease = _diplomatHandle.Lease(BorrowKind.Shared);
+
+                nuint dataLen;
+                IntPtr dataPtr = PeekData(selfLease.Ptr, out dataLen);
+
+                byte[] retVal = new byte[dataLen];
+                Marshal.Copy(dataPtr, retVal, 0, (int)dataLen);
+
+                return retVal;
             }
-
-            nuint dataLen;
-            IntPtr dataPtr = PeekData(_inner.Ptr, out dataLen);
-
-            byte[] retVal = new byte[dataLen];
-            Marshal.Copy(dataPtr, retVal, 0, (int)dataLen);
-
-            return retVal;
+            finally
+            {
+                selfLease?.Release();
+            }
         }
     }
 }
