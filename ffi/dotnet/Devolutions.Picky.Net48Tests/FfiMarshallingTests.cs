@@ -68,7 +68,7 @@ Z/fDKMxHxeXla54kfV+HiGkH
         Assert.Equal(KeyKind.Rsa, pub.Kind);
     }
 
-    // Result<(), E> — the void-success arm.
+    // Result<(), E> — the error arm of a void Result (VecU8_FillAndLength covers its success arm).
     [Fact]
     public void ResultReturningVoid_SignatureVerifyFailsCleanly()
     {
