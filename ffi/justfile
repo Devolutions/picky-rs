@@ -13,20 +13,22 @@ default: bindings
 
 ## Diplomat installation ##
 
-# For now, we need to use a custom diplomat revision
-# supporting dotnet framework 4.7.
-# Indeed, in older frameworks a few important types
-# are not blittables, causing Result types to not be
-# correctly send at the FFI boundary.
-diplomat_repo := "https://github.com/CBenoit/diplomat.git"
-diplomat_rev  := "f4d93d57e93025c57e75e9711d2418faa9311a42"
+# A Devolutions fork tag, not a branch or a bare rev: a tag is a ref, so its
+# commit survives git GC even after the fork's integration branch is rebased or
+# reset. This tag is identical to upstream rust-diplomat/diplomat main — every
+# .NET fix we needed is merged there now. It exists only because no crates.io
+# release contains the .NET backend yet: diplomat-tool 0.15.0 predates it.
+# Switch to a plain crates.io version once upstream ships 0.16.
+diplomat_repo := "https://github.com/Devolutions/diplomat"
+diplomat_tag  := "0.15.0-devo.3"
 
+# diplomat-tool's `hir` codegen uses `if let` guards, which are still nightly-only.
 diplomat-install:
-    cargo install --git {{diplomat_repo}} --rev {{diplomat_rev}} diplomat-tool -f
+    cargo +nightly install --git {{diplomat_repo}} --tag {{diplomat_tag}} diplomat-tool -f
 
 diplomat-sanity:
     @echo ">> Check Diplomat revision"
-    grep "{{diplomat_repo}}" ./Cargo.toml | grep "{{diplomat_rev}}" | wc -l | xargs -I '{}' test {} -eq 2
+    grep "{{diplomat_repo}}" ./Cargo.toml | grep "{{diplomat_tag}}" | wc -l | xargs -I '{}' test {} -eq 2
     @echo ">> Cargo.toml is in sync with justfile"
 
 ## Native library ##
@@ -100,7 +102,7 @@ bindings: dotnet-bindings
 
 dotnet-bindings:
     -rm {{dotnet_generated_path}}*.cs
-    diplomat-tool dotnet {{dotnet_generated_path}} -l {{dotnet_diplomat_config}}
+    diplomat-tool dotnet {{dotnet_generated_path}} -e src/lib.rs -c {{dotnet_diplomat_config}}
     @echo ">> .NET wrapper generated at {{dotnet_generated_path}}"
 
 # FIXME: js bindings not yet ready
