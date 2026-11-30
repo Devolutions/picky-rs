@@ -777,4 +777,30 @@ pub mod tests {
 
         assert_eq!(vec![0, 0, 0, 0], res);
     }
+
+    // oracle: reference RustCrypto/RSA@90fb18719b3b:src/private_key.rs
+    #[test]
+    fn rsa_key_with_unbalanced_primes_is_refused() {
+        // The 1032-bit prime does not fit in ceil(2048 / 2) bits.
+        SshPrivateKey::from_pem_str(picky_test_data::SSH_PRIVATE_KEY_RSA_2048_UNBALANCED, None).unwrap_err();
+    }
+
+    // oracle: reference RustCrypto/RSA@90fb18719b3b:src/private_key.rs
+    #[test]
+    fn rsa_key_with_primes_of_different_word_counts_signs() {
+        use crate::hash::HashAlgorithm;
+        use crate::signature::SignatureAlgorithm;
+
+        // The 1025-bit and 1024-bit primes both fit in ceil(2049 / 2) bits but take different numbers of words.
+        let key = SshPrivateKey::from_pem_str(picky_test_data::SSH_PRIVATE_KEY_RSA_2049, None).unwrap();
+        let key = key.inner_key().unwrap();
+        let algorithm = SignatureAlgorithm::RsaPkcs1v15(HashAlgorithm::SHA2_256);
+
+        let signature = algorithm.sign(b"message", key).unwrap();
+
+        // oracle: property round-trip
+        algorithm
+            .verify(&key.to_public_key().unwrap(), b"message", &signature)
+            .unwrap();
+    }
 }

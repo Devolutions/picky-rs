@@ -8,6 +8,9 @@ pub const RSA_4096_PK_1: &str = include_str!("../test_assets/private_keys/rsa-40
 pub const RSA_4096_PK_2: &str = include_str!("../test_assets/private_keys/rsa-4096-pk_2.key");
 pub const RSA_4096_PK_3: &str = include_str!("../test_assets/private_keys/rsa-4096-pk_3.key");
 
+// Two-prime RSA key built from a 1032-bit and a 1016-bit prime.
+pub const RSA_2048_UNBALANCED_PK: &str = include_str!("../test_assets/private_keys/rsa-2048-unbalanced-pk.key");
+
 pub const EC_NIST256_PK_1: &str = include_str!("../test_assets/private_keys/ec-nist256-pk_1.key");
 
 // openssl ec -in ec-secp256r1-priv-key.pem -no_public -out ec-secp256r1-nopublic-priv-key.pem
@@ -138,6 +141,12 @@ pub const SSH_PRIVATE_KEY_ED25519: &str = include_str!("../test_assets/ssh/ssh_k
 
 // ssh-keygen -t ecdsa -b 256 -C "test_ecdsa@picky.com"
 pub const SSH_PRIVATE_KEY_ED25519_ENCRYPTED: &str = include_str!("../test_assets/ssh/ssh_encrypted_key_ed25519");
+
+// Two-prime RSA key built from a 1032-bit and a 1016-bit prime.
+pub const SSH_PRIVATE_KEY_RSA_2048_UNBALANCED: &str = include_str!("../test_assets/ssh/ssh_key_rsa_2048_unbalanced");
+
+// Two-prime 2049-bit RSA key built from a 1025-bit and a 1024-bit prime.
+pub const SSH_PRIVATE_KEY_RSA_2049: &str = include_str!("../test_assets/ssh/ssh_key_rsa_2049");
 
 // ssh-keygen -t sk-ed25519 -C "test_ed25519@picky.com"
 pub const SSH_PRIVATE_KEY_SK_ED25519: &str = include_str!("../test_assets/ssh/ssh_key_sk_ed25519");
