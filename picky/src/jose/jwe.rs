@@ -885,7 +885,8 @@ fn decrypt_impl(raw: RawJwe<'_>, mode: DecoderMode<'_>) -> Result<Jwe, JweError>
                     Ok(cek) if cek.len() == random_cek.len() => cek,
                     // UNTESTED: every error and every key of the wrong length falls through to the substitute.
                     // Otherwise, the outcome of key decryption would surface as its own error.
-                    // Tests cover bad padding and a wrong length only, so keep this arm a catch-all.
+                    // Bad RSA1_5 padding yields a synthetic key instead of an error, so tests reach this arm through a wrong
+                    // length; keep it a catch-all.
                     _ => random_cek,
                 }
             }

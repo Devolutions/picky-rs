@@ -235,6 +235,11 @@ impl PrivateKey {
         let prime_2 = primes_it.next().ok_or_else(|| KeyError::Rsa {
             context: format!("invalid number of primes provided: expected 2, got: {}", primes.len()),
         })?;
+        if !(2 <= prime_1.bit_width_vartime() && 2 <= prime_2.bit_width_vartime()) {
+            return Err(KeyError::Rsa {
+                context: "a prime is below 2".to_owned(),
+            });
+        }
         check_rsa_prime_widths(
             modulus.bit_width_vartime(),
             [prime_1.bit_width_vartime(), prime_2.bit_width_vartime()],
@@ -1360,12 +1365,22 @@ mod tests {
         PrivateKey::from_ec_components(EcCurve::NistP256, &oversized, &one, &one).unwrap_err();
     }
 
-    // oracle: reference RustCrypto/RSA@90fb18719b3b:src/private_key.rs
+    // oracle: reference RustCrypto/RSA@48270237f4cd:src/private_key.rs
     #[test]
     fn rsa_key_with_unbalanced_primes_is_refused() {
         // The 1032-bit prime does not fit in ceil(2048 / 2) bits.
         let error = PrivateKey::from_pem_str(picky_test_data::RSA_2048_UNBALANCED_PK).unwrap_err();
 
         assert!(matches!(error, KeyError::Rsa { .. }), "{error}");
+    }
+
+    // oracle: regression Devolutions/picky-rs#601
+    #[test]
+    fn rsa_components_with_a_zero_prime_are_refused() {
+        let modulus = BoxedUint::from_be_slice_vartime(&[0xc5; 256]);
+        let exponent = BoxedUint::from(65537u32);
+        let primes = [BoxedUint::zero(), BoxedUint::from(13u32)];
+
+        PrivateKey::from_rsa_components(&modulus, &exponent, &BoxedUint::from(3u32), &primes).unwrap_err();
     }
 }

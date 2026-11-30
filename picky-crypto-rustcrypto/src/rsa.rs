@@ -208,7 +208,7 @@ impl PrivateKeyLoader for Loader {
         // decoding reports only as a malformed key (rsa 0.10.0, src/private_key.rs:281–299; src/encoding.rs:68).
         // Keys with unequal primes are outside the must-support set, so that width is a capacity limit.
         let half = bit_length(parsed.modulus.as_bytes()).div_ceil(2);
-        if bit_length(parsed.prime1.as_bytes()) > half || bit_length(parsed.prime2.as_bytes()) > half {
+        if !(bit_length(parsed.prime1.as_bytes()) <= half && bit_length(parsed.prime2.as_bytes()) <= half) {
             return Err(Error::Unsupported(Algorithm::PrivateKeyLoading(KeyType::Rsa)));
         }
         let key = RsaPrivateKey::try_from(info).map_err(|_| Error::InvalidKey)?;

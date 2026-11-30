@@ -778,14 +778,14 @@ pub mod tests {
         assert_eq!(vec![0, 0, 0, 0], res);
     }
 
-    // oracle: reference RustCrypto/RSA@90fb18719b3b:src/private_key.rs
+    // oracle: reference RustCrypto/RSA@48270237f4cd:src/private_key.rs
     #[test]
     fn rsa_key_with_unbalanced_primes_is_refused() {
         // The 1032-bit prime does not fit in ceil(2048 / 2) bits.
         SshPrivateKey::from_pem_str(picky_test_data::SSH_PRIVATE_KEY_RSA_2048_UNBALANCED, None).unwrap_err();
     }
 
-    // oracle: reference RustCrypto/RSA@90fb18719b3b:src/private_key.rs
+    // oracle: reference RustCrypto/RSA@48270237f4cd:src/private_key.rs
     #[test]
     fn rsa_key_with_primes_of_different_word_counts_signs() {
         use crate::hash::HashAlgorithm;
