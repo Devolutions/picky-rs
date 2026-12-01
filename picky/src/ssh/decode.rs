@@ -53,7 +53,7 @@ where
         let mut buffer = vec![0; size];
         self.read_exact(&mut buffer)?;
 
-        if buffer[0] == 0 {
+        if buffer.first() == Some(&0) {
             buffer.remove(0);
         }
 
@@ -597,5 +597,15 @@ mod test {
         let mut cursor = Cursor::new(vec![0x00, 0x00, 0x00, 0x02, 0xed, 0xcc]);
         let mpint = cursor.read_ssh_mpint().unwrap();
         assert_eq!(mpint.to_be_bytes_trimmed_vartime().as_ref(), &[0xed, 0xcc]);
+    }
+
+    // oracle: spec RFC 4251 §5
+    #[test]
+    fn mpint_decoding_of_zero() {
+        let mut cursor = Cursor::new(vec![0x00, 0x00, 0x00, 0x00]);
+
+        let mpint = cursor.read_ssh_mpint().unwrap();
+
+        assert_eq!(mpint, crypto_bigint::BoxedUint::zero());
     }
 }
