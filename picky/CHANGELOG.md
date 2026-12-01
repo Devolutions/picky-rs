@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [[7.0.0-rc.30](https://github.com/Devolutions/picky-rs/compare/picky-v7.0.0-rc.29...picky-v7.0.0-rc.30)] - 2026-12-01
+
+### <!-- 4 -->Bug Fixes
+
+- Wipe the PuTTY private key bytes held by `Ppk` when it is dropped, including the intermediate copies made while encrypting, decrypting and converting keys ([#542](https://github.com/Devolutions/picky-rs/issues/542)) ([29c0644a4a](https://github.com/Devolutions/picky-rs/commit/29c0644a4a0a5ad57f7870c16fa68bebee068b7a))
+- Include the query string in the `(request-target)` HTTP signature component for `http::Request` and `http::request::Parts`, as draft-cavage-http-signatures requires, so signatures over URIs with a query string differ from previous releases ([#603](https://github.com/Devolutions/picky-rs/issues/603)) ([669f790e7a](https://github.com/Devolutions/picky-rs/commit/669f790e7aefcb39b5e351492b7e8945c37b4c56))
+
+
 ## [[7.0.0-rc.29](https://github.com/Devolutions/picky-rs/compare/picky-v7.0.0-rc.28...picky-v7.0.0-rc.29)] - 2026-10-26
 
 ### <!-- 4 -->Bug Fixes

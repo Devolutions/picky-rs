@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [[0.13.2](https://github.com/Devolutions/picky-rs/compare/picky-krb-v0.13.1...picky-krb-v0.13.2)] - 2026-12-01
+
+### <!-- 1 -->Features
+
+- Add the RFC 4556 PKINIT error codes 77 to 81 (`KDC_ERR_INCONSISTENT_KEY_PURPOSE` through `KDC_ERR_PUBLIC_KEY_ENCRYPTION_NOT_SUPPORTED`) to `constants::error_codes` ([#596](https://github.com/Devolutions/picky-rs/issues/596)) ([94ff828baf](https://github.com/Devolutions/picky-rs/commit/94ff828baf480fd78b1758d5f1af24a45c936aa8))
+
+### <!-- 4 -->Bug Fixes
+
+- Decode SPNEGO `NegTokenTarg` tokens that omit `negState` without leaving the OCTET STRING tag and length in `responseToken` (fixed in picky-asn1-der 0.5.8) ([#592](https://github.com/Devolutions/picky-rs/issues/592)) ([d38503efa9](https://github.com/Devolutions/picky-rs/commit/d38503efa9f6a756c4e2b8c94640f55d3d94b7a6))
+
+
 ## [[0.13.1](https://github.com/Devolutions/picky-rs/compare/picky-krb-v0.13.0...picky-krb-v0.13.1)] - 2026-10-26
 
 ### <!-- 1 -->Features
