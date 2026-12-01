@@ -103,7 +103,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        crate: [ picky-asn1, picky-asn1-der, picky-asn1-x509, picky, picky-crypto, picky-crypto-rustcrypto ]
+        crate: [ picky-asn1, picky-asn1-der, picky-asn1-x509, picky, picky-krb, picky-crypto, picky-crypto-rustcrypto ]
         include:
           - crate: picky-asn1
             msvc: "1.85"
@@ -112,11 +112,13 @@ jobs:
           - crate: picky-asn1-x509
             msvc: "1.85"
           - crate: picky
-            msvc: "1.85"
+            msvc: "1.87"
+          - crate: picky-krb
+            msvc: "1.87"
           - crate: picky-crypto
             msvc: "1.85"
           - crate: picky-crypto-rustcrypto
-            msvc: "1.85"
+            msvc: "1.87"
             # Without features the crate builds only an empty provider.
             args: --features all
 
@@ -127,6 +129,13 @@ jobs:
         run: |
           set -e
           curl https://sh.rustup.rs -sSf | sh -s -- -y --profile minimal --default-toolchain ${{ matrix.msvc }}
+
+      # Check what a user on an old toolchain resolves, not the committed lock,
+      # which may hold yanked versions or ones newer than the MSRV.
+      - name: Resolve MSRV-compatible dependencies
+        run: cargo +${{ matrix.msvc }} generate-lockfile
+        env:
+          CARGO_RESOLVER_INCOMPATIBLE_RUST_VERSIONS: fallback
 
       - name: cargo check ${{ matrix.crate }}
         run: cargo +${{ matrix.msvc }} check -p ${{ matrix.crate }} ${{ matrix.args }}
