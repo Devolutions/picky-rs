@@ -4,7 +4,7 @@ pub(crate) mod ed;
 
 use crate::oid::ObjectIdentifier;
 use crate::pem::{Pem, PemError, parse_pem};
-use crypto_bigint::{BoxedUint, NonZero};
+use crypto_bigint::{BoxedUint, NonZero, Resize as _};
 use crypto_common::Generate as _;
 use picky_asn1::bit_string::BitString;
 use picky_asn1::wrapper::{BitStringAsn1Container, IntegerAsn1, OctetStringAsn1Container};
@@ -15,7 +15,7 @@ use picky_asn1_x509::{
 use rand::rngs::{StdRng, SysRng};
 use rand_core::SeedableRng as _;
 use rsa::traits::{PrivateKeyParts as _, PublicKeyParts as _};
-use rsa::{RsaPrivateKey, RsaPublicKey};
+use rsa::{PrivateKey as RsaPrivateKey, PublicKey as RsaPublicKey};
 use thiserror::Error;
 use zeroize::Zeroize;
 
@@ -188,16 +188,36 @@ impl TryFrom<&'_ PrivateKey> for RsaPublicKey {
     fn try_from(v: &PrivateKey) -> Result<Self, Self::Error> {
         match &v.as_inner().private_key {
             private_key_info::PrivateKeyValue::Rsa(OctetStringAsn1Container(key)) => {
-                Ok(RsaPublicKey::new_with_max_size(
+                Ok(RsaPublicKey::new_with_size_limits(
                     BoxedUint::from_be_slice_vartime(key.modulus.as_unsigned_bytes_be()),
                     BoxedUint::from_be_slice_vartime(key.public_exponent.as_unsigned_bytes_be()),
-                    8192,
+                    0..=RsaPublicKey::MAX_SIZE,
                 )?)
             }
             _ => Err(KeyError::Rsa {
                 context: "RSA public key cannot be constructed from non-RSA private key.".to_string(),
             }),
         }
+    }
+}
+
+/// Refuses an RSA private key with unbalanced primes.
+///
+/// The rsa crate builds a two-prime key only when each prime fits in `ceil(bits(n) / 2)` bits (`from_components`).
+/// Such a key would load, then fail to sign, decrypt or export.
+fn check_rsa_private_key(key: &picky_asn1_x509::RsaPrivateKey) -> Result<(), KeyError> {
+    let bits = |value: &IntegerAsn1| BoxedUint::from_be_slice_vartime(value.as_unsigned_bytes_be()).bit_width_vartime();
+    check_rsa_prime_widths(bits(&key.modulus), [bits(&key.prime_1), bits(&key.prime_2)])
+}
+
+fn check_rsa_prime_widths(modulus_bits: u32, prime_bits: [u32; 2]) -> Result<(), KeyError> {
+    let limit = modulus_bits.div_ceil(2);
+    if prime_bits.iter().all(|&bits| bits <= limit) {
+        Ok(())
+    } else {
+        Err(KeyError::Rsa {
+            context: "unbalanced primes are not supported".to_owned(),
+        })
     }
 }
 
@@ -215,6 +235,18 @@ impl PrivateKey {
         let prime_2 = primes_it.next().ok_or_else(|| KeyError::Rsa {
             context: format!("invalid number of primes provided: expected 2, got: {}", primes.len()),
         })?;
+        if !(2 <= prime_1.bit_width_vartime() && 2 <= prime_2.bit_width_vartime()) {
+            return Err(KeyError::Rsa {
+                context: "a prime is below 2".to_owned(),
+            });
+        }
+        check_rsa_prime_widths(
+            modulus.bit_width_vartime(),
+            [prime_1.bit_width_vartime(), prime_2.bit_width_vartime()],
+        )?;
+        // Modular arithmetic requires operands of equal precision, which primes of different word counts lack.
+        let prime_1 = &prime_1.resize(modulus.bits_precision());
+        let prime_2 = &prime_2.resize(modulus.bits_precision());
 
         let exponent_1 = private_exponent
             % NonZero::new(prime_1 - 1u8).into_option().ok_or_else(|| KeyError::Rsa {
@@ -412,10 +444,13 @@ impl PrivateKey {
             })?;
 
         match &inner.private_key {
-            PrivateKeyValue::Rsa(_) => Ok(Self {
-                kind: PrivateKeyKind::Rsa,
-                inner,
-            }),
+            PrivateKeyValue::Rsa(OctetStringAsn1Container(key)) => {
+                check_rsa_private_key(key)?;
+                Ok(Self {
+                    kind: PrivateKeyKind::Rsa,
+                    inner,
+                })
+            }
             PrivateKeyValue::EC(OctetStringAsn1Container(key)) => {
                 let curve_oid = match inner.private_key_algorithm.parameters() {
                     picky_asn1_x509::AlgorithmIdentifierParameters::Ec(params) => params.curve_oid().clone(),
@@ -484,6 +519,7 @@ impl PrivateKey {
                 source: e,
                 element: "rsa private key",
             })?;
+        check_rsa_private_key(&private_key)?;
 
         let inner = PrivateKeyInfo {
             version: PRIVATE_KEY_INFO_VERSION_1,
@@ -684,7 +720,9 @@ impl PrivateKey {
         let public_exponent = key.e();
         let private_exponent = key.d();
 
-        Self::from_rsa_components(modulus, public_exponent, private_exponent, key.primes())
+        let primes: Vec<BoxedUint> = key.primes().iter().map(|prime| prime.as_ref().clone()).collect();
+
+        Self::from_rsa_components(modulus, public_exponent, private_exponent, &primes)
     }
 
     /// Generates new ec key pair with specified supported curve.
@@ -865,10 +903,10 @@ impl TryFrom<&'_ PublicKey> for RsaPublicKey {
         use picky_asn1_x509::PublicKey as InnerPublicKey;
 
         match &v.as_inner().subject_public_key {
-            InnerPublicKey::Rsa(BitStringAsn1Container(key)) => Ok(RsaPublicKey::new_with_max_size(
+            InnerPublicKey::Rsa(BitStringAsn1Container(key)) => Ok(RsaPublicKey::new_with_size_limits(
                 BoxedUint::from_be_slice_vartime(key.modulus.as_unsigned_bytes_be()),
                 BoxedUint::from_be_slice_vartime(key.public_exponent.as_unsigned_bytes_be()),
-                8192,
+                0..=RsaPublicKey::MAX_SIZE,
             )?),
             InnerPublicKey::Ec(_) => Err(KeyError::UnsupportedAlgorithm {
                 algorithm: "elliptic curves",
@@ -1325,5 +1363,24 @@ mod tests {
 
         PublicKey::from_ec_components(EcCurve::NistP256, &oversized, &one).unwrap_err();
         PrivateKey::from_ec_components(EcCurve::NistP256, &oversized, &one, &one).unwrap_err();
+    }
+
+    // oracle: reference RustCrypto/RSA@48270237f4cd:src/private_key.rs
+    #[test]
+    fn rsa_key_with_unbalanced_primes_is_refused() {
+        // The 1032-bit prime does not fit in ceil(2048 / 2) bits.
+        let error = PrivateKey::from_pem_str(picky_test_data::RSA_2048_UNBALANCED_PK).unwrap_err();
+
+        assert!(matches!(error, KeyError::Rsa { .. }), "{error}");
+    }
+
+    // oracle: regression Devolutions/picky-rs#601
+    #[test]
+    fn rsa_components_with_a_zero_prime_are_refused() {
+        let modulus = BoxedUint::from_be_slice_vartime(&[0xc5; 256]);
+        let exponent = BoxedUint::from(65537u32);
+        let primes = [BoxedUint::zero(), BoxedUint::from(13u32)];
+
+        PrivateKey::from_rsa_components(&modulus, &exponent, &BoxedUint::from(3u32), &primes).unwrap_err();
     }
 }
