@@ -110,7 +110,7 @@ jobs:
           - crate: picky-asn1-der
             msvc: "1.85"
           - crate: picky-asn1-x509
-            msvc: "1.85"
+            msvc: "1.87"
           - crate: picky
             msvc: "1.87"
           - crate: picky-krb
@@ -119,8 +119,6 @@ jobs:
             msvc: "1.85"
           - crate: picky-crypto-rustcrypto
             msvc: "1.87"
-            # Without features the crate builds only an empty provider.
-            args: --features all
 
     steps:
       - uses: actions/checkout@v6
@@ -138,7 +136,7 @@ jobs:
           CARGO_RESOLVER_INCOMPATIBLE_RUST_VERSIONS: fallback
 
       - name: cargo check ${{ matrix.crate }}
-        run: cargo +${{ matrix.msvc }} check -p ${{ matrix.crate }} ${{ matrix.args }}
+        run: cargo +${{ matrix.msvc }} check -p ${{ matrix.crate }} --all-features
 
   dotnet-tests:
     name: .NET binding tests
