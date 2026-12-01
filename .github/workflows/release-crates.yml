@@ -50,8 +50,9 @@ jobs:
           Write-Host "Switch to branch $($pr.head_branch)"
           git checkout "$($pr.head_branch)"
 
-          Write-Host "Update ./ffi/wasm/Cargo.lock"
-          cargo update --manifest-path ./ffi/wasm/Cargo.toml
+          # Only sync the released crates' versions; Dependabot handles dependency updates.
+          Write-Host "Sync released crate versions into ./ffi/wasm/Cargo.lock"
+          cargo metadata --format-version 1 --manifest-path ./ffi/wasm/Cargo.toml | Out-Null
 
           Write-Host "Update last commit"
           git add ./ffi/wasm/Cargo.lock
