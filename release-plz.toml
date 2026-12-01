@@ -1,5 +1,5 @@
 [workspace]
-dependencies_update = true
+dependencies_update = false
 git_release_enable = false
 semver_check = true
 pr_branch_prefix = "release-plz/"
