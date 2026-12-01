@@ -57,16 +57,15 @@ pub fn run(p: &CryptoProvider, _: Options) {
                     bits,
                     false,
                     false,
-                ) {
-                    if c.key_supports(&id, &*key, KeyOperation::Sign(sign)) {
-                        let message = &select::ed25519_nonempty().message;
-                        if let Some(sig) = c.call(&id, Expect::Success, || key.sign(sign, message)) {
-                            if let Ok(verifier) = helpers::signature_verifier(p, sign) {
-                                c.call(&id, Expect::Success, || {
-                                    verifier.verify(PublicKey(&public), message, &sig)
-                                });
-                            }
-                        }
+                ) && c.key_supports(&id, &*key, KeyOperation::Sign(sign))
+                {
+                    let message = &select::ed25519_nonempty().message;
+                    if let Some(sig) = c.call(&id, Expect::Success, || key.sign(sign, message))
+                        && let Ok(verifier) = helpers::signature_verifier(p, sign)
+                    {
+                        c.call(&id, Expect::Success, || {
+                            verifier.verify(PublicKey(&public), message, &sig)
+                        });
                     }
                 }
             }

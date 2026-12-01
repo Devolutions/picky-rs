@@ -39,6 +39,10 @@ pub mod helpers;
 /// See CONTRACT.md section 1.
 pub mod contract {
     #![doc = include_str!("../CONTRACT.md")]
+    #![expect(
+        rustdoc::redundant_explicit_links,
+        reason = "CONTRACT.md is a frozen contract, so its explicit standard library links stay as approved"
+    )]
     #[allow(unused_imports)]
     use super::*;
 }

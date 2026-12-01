@@ -48,10 +48,9 @@ pub fn run(p: &CryptoProvider, _: Options) {
                     };
                     if let Some(out) = c.call(&format!("{id}/{protection:?}"), expected, || {
                         transform(e, protection, &key, input)
-                    }) {
-                        if protection == Protection::Process || v::string(t, "result") == "valid" {
-                            c.bytes(&id, &out, output);
-                        }
+                    }) && (protection == Protection::Process || v::string(t, "result") == "valid")
+                    {
+                        c.bytes(&id, &out, output);
                     }
                 }
             }
