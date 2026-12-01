@@ -69,12 +69,12 @@ pub fn run(p: &CryptoProvider, _: Options) {
                             sealed.ciphertext_and_tag.len() == plaintext.len() + 16,
                             "seal ciphertext length",
                         );
-                        if protections[1] {
-                            if let Some(out) = c.call(&id, Expect::Success, || {
+                        if protections[1]
+                            && let Some(out) = c.call(&id, Expect::Success, || {
                                 e.open(&key, &sealed.nonce, &aad, &sealed.ciphertext_and_tag)
-                            }) {
-                                c.bytes(&id, &out, &plaintext);
-                            }
+                            })
+                        {
+                            c.bytes(&id, &out, &plaintext);
                         }
                     }
                 }

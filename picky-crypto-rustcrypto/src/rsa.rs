@@ -271,7 +271,7 @@ impl PrivateKey for Key {
         KeyType::Rsa
     }
     fn key_size_bits(&self) -> usize {
-        self.0.n().bits_vartime() as usize
+        self.0.n().bit_width_vartime() as usize
     }
     fn fips(&self) -> bool {
         false

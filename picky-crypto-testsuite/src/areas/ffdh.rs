@@ -286,12 +286,12 @@ pub fn run(p: &CryptoProvider, _: Options) {
                 &der::padded(&fields["Z"], group.p.len()),
                 false,
             );
-            if c.key_supports(&id, &*key, KeyOperation::Agree(KeyAgreementAlgorithm::Ffdh)) {
-                if let Some(own) = c.call(&id, Expect::Success, || {
+            if c.key_supports(&id, &*key, KeyOperation::Agree(KeyAgreementAlgorithm::Ffdh))
+                && let Some(own) = c.call(&id, Expect::Success, || {
                     helpers::ffdh_public_value(&*key, group.parameters())
-                }) {
-                    c.bytes(&id, &own, &der::padded(&fields["yA"], group.p.len()));
-                }
+                })
+            {
+                c.bytes(&id, &own, &der::padded(&fields["yA"], group.p.len()));
             }
             if let Ok(loader) = helpers::private_key_loader(p, KeyType::Ffdh) {
                 for invalid in [&[][..], &[0][..], &group.p[..], select::ffdh_order(group)] {
@@ -472,10 +472,11 @@ pub fn run(p: &CryptoProvider, _: Options) {
                 &der::padded(&r.bytes("Z"), modulus.len()),
                 reason.contains("CAVS's Static public key"),
             );
-            if reason.starts_with('P') && c.key_supports(&id, &*key, KeyOperation::Agree(KeyAgreementAlgorithm::Ffdh)) {
-                if let Some(own) = c.call(&id, Expect::Success, || helpers::ffdh_public_value(&*key, parameters)) {
-                    c.bytes(&id, &own, &der::padded(&r.bytes("YstatIUT"), modulus.len()));
-                }
+            if reason.starts_with('P')
+                && c.key_supports(&id, &*key, KeyOperation::Agree(KeyAgreementAlgorithm::Ffdh))
+                && let Some(own) = c.call(&id, Expect::Success, || helpers::ffdh_public_value(&*key, parameters))
+            {
+                c.bytes(&id, &own, &der::padded(&r.bytes("YstatIUT"), modulus.len()));
             }
         }
     }

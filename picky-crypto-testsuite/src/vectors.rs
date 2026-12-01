@@ -265,19 +265,19 @@ pub fn rc2() -> Vec<Record> {
     let mut records = Vec::new();
     let mut fields = BTreeMap::new();
     for line in text.lines() {
-        if let Some((k, v)) = line.trim().split_once(" = ") {
-            if matches!(
+        if let Some((k, v)) = line.trim().split_once(" = ")
+            && matches!(
                 k,
                 "Key length (bytes)" | "Effective key length (bits)" | "Key" | "Plaintext" | "Ciphertext"
-            ) {
-                fields.insert(k.to_owned(), v.to_owned());
-                if k == "Ciphertext" {
-                    fields.insert("COUNT".to_owned(), records.len().to_string());
-                    records.push(Record {
-                        group: "section 5".to_owned(),
-                        fields: std::mem::take(&mut fields),
-                    });
-                }
+            )
+        {
+            fields.insert(k.to_owned(), v.to_owned());
+            if k == "Ciphertext" {
+                fields.insert("COUNT".to_owned(), records.len().to_string());
+                records.push(Record {
+                    group: "section 5".to_owned(),
+                    fields: std::mem::take(&mut fields),
+                });
             }
         }
     }
@@ -452,17 +452,19 @@ pub fn assignment_hex(text: &str) -> BTreeMap<String, Vec<u8>> {
     let mut current = String::new();
     for line in text.lines() {
         let line = line.trim();
-        if let Some((k, v)) = line.split_once('=') {
-            if !k.trim().is_empty() && v.chars().all(|c| c.is_ascii_hexdigit() || c.is_whitespace()) {
-                current = k.trim().to_owned();
-                fields.insert(current.clone(), bytes(v));
-                continue;
-            }
+        if let Some((k, v)) = line.split_once('=')
+            && !k.trim().is_empty()
+            && v.chars().all(|c| c.is_ascii_hexdigit() || c.is_whitespace())
+        {
+            current = k.trim().to_owned();
+            fields.insert(current.clone(), bytes(v));
+            continue;
         }
-        if !line.is_empty() && line.chars().all(|c| c.is_ascii_hexdigit() || c.is_whitespace()) {
-            if let Some(value) = fields.get_mut(&current) {
-                value.extend(bytes(line));
-            }
+        if !line.is_empty()
+            && line.chars().all(|c| c.is_ascii_hexdigit() || c.is_whitespace())
+            && let Some(value) = fields.get_mut(&current)
+        {
+            value.extend(bytes(line));
         }
     }
     fields
