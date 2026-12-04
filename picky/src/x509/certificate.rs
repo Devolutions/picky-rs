@@ -88,6 +88,14 @@ pub enum CertError {
 
     #[error("failed to get public key from private key: {source}")]
     PrivateKeyToPublicKey { source: KeyError },
+
+    /// certificate contains an unsupported critical extension
+    #[error("unsupported critical extension: {oid}")]
+    UnsupportedCriticalExtension { oid: String },
+
+    /// outer signatureAlgorithm does not match tbsCertificate.signature
+    #[error("outer signature algorithm does not match tbsCertificate.signature")]
+    SignatureAlgorithmMismatch,
 }
 
 impl From<PemError> for CertError {
@@ -478,6 +486,8 @@ impl<'a, 'b, Chain: Iterator<Item = &'b Cert>> CertValidator<'a, 'b, Chain> {
             })?;
         }
 
+        check_critical_extensions(self.cert)?;
+
         if !inner.strictness.require_chain_check {
             return Ok(());
         }
@@ -491,6 +501,8 @@ impl<'a, 'b, Chain: Iterator<Item = &'b Cert>> CertValidator<'a, 'b, Chain> {
         let mut current_cert = self.cert;
 
         for (number_certs, parent_cert) in chain.enumerate() {
+            check_critical_extensions(parent_cert)?;
+
             // https://datatracker.ietf.org/doc/html/rfc5280#section-4.2.1.9
             // The cA boolean indicates whether the certified public key may be used
             // to verify certificate signatures.  If the cA boolean is not asserted,
@@ -520,6 +532,19 @@ impl<'a, 'b, Chain: Iterator<Item = &'b Cert>> CertValidator<'a, 'b, Chain> {
                 _ => {}
             }
 
+            // https://datatracker.ietf.org/doc/html/rfc5280#section-6.1.4
+            // (n) If a key usage extension is present, verify that the keyCertSign bit is set.
+            for ext in parent_cert.extensions() {
+                if let ExtensionView::KeyUsage(key_usage) = ext.extn_value() {
+                    if !key_usage.key_cert_sign() {
+                        return Err(CaChainError::IssuerIsNotCA {
+                            issuer_id: parent_cert.subject_name().to_string(),
+                        })
+                        .map_err(|e| CertError::InvalidChain { source: e });
+                    }
+                }
+            }
+
             // verify parent validity
             if let Some(now) = &inner.now {
                 verify_cert_validity(parent_cert, &inner.strictness, now.clone()).map_err(|e| {
@@ -532,6 +557,15 @@ impl<'a, 'b, Chain: Iterator<Item = &'b Cert>> CertValidator<'a, 'b, Chain> {
 
             // check parent_cert is the parent of current_cert
             parent_cert.is_parent_of(current_cert)?;
+
+            // https://datatracker.ietf.org/doc/html/rfc5280#section-4.1.1.2
+            // Outer signatureAlgorithm MUST match tbsCertificate.signature.
+            if current_cert.details.signature_algorithm != current_cert.details.tbs_certificate.signature {
+                return Err(CertError::InvalidCertificate {
+                    source: Box::new(CertError::SignatureAlgorithmMismatch),
+                    id: current_cert.subject_name().to_string(),
+                });
+            }
 
             // validate current cert signature using parent public key
             let hash_type = SignatureAlgorithm::from_algorithm_identifier(&current_cert.details.signature_algorithm)
@@ -559,6 +593,31 @@ impl<'a, 'b, Chain: Iterator<Item = &'b Cert>> CertValidator<'a, 'b, Chain> {
 
         Ok(())
     }
+}
+
+fn check_critical_extensions(cert: &Cert) -> Result<(), CertError> {
+    // https://datatracker.ietf.org/doc/html/rfc5280#section-4.2
+    // A certificate-using system MUST reject the certificate if it encounters
+    // a critical extension it does not recognize or cannot process.
+    //
+    // CertificatePolicies (2.5.29.32, RFC 5280 Section 4.2.1.4) is permitted
+    // when no explicit policy set is enforced, as real-world Authenticode CAs
+    // (e.g. Microsoft Time-Stamp PCA 2010) mark it critical.
+    const CERTIFICATE_POLICIES_OID: &str = "2.5.29.32";
+
+    for ext in cert.extensions() {
+        if ext.critical() && matches!(ext.extn_value(), ExtensionView::Generic(_)) {
+            let oid: String = (&ext.extn_id().0).into();
+            if oid == CERTIFICATE_POLICIES_OID {
+                continue;
+            }
+            return Err(CertError::InvalidCertificate {
+                source: Box::new(CertError::UnsupportedCriticalExtension { oid }),
+                id: cert.subject_name().to_string(),
+            });
+        }
+    }
+    Ok(())
 }
 
 fn verify_cert_validity(cert: &Cert, strictness: &CheckStrictness, now: ValidityCheck<'_>) -> Result<(), CertError> {
@@ -1673,5 +1732,154 @@ mod tests {
             .chain(chain.iter())
             .verify()
             .unwrap();
+    }
+
+    #[test]
+    fn reject_ca_without_key_cert_sign() {
+        let key = PrivateKey::generate_rsa(2048).unwrap();
+        let vf = UtcDate::ymd(2025, 1, 1).unwrap();
+        let vt = UtcDate::ymd(2028, 1, 1).unwrap();
+        let now = UtcDate::ymd(2026, 6, 1).unwrap();
+
+        let root = CertificateBuilder::new()
+            .validity(vf.clone(), vt.clone())
+            .self_signed(DirectoryName::new_common_name("Root CA"), &key)
+            .ca(true)
+            .build()
+            .unwrap();
+
+        let mut ku = KeyUsage::new(7);
+        ku.set_crl_sign(true); // keyCertSign is not set
+
+        let inter = CertificateBuilder::new()
+            .validity(vf.clone(), vt.clone())
+            .subject(
+                DirectoryName::new_common_name("CRL-Only Inter"),
+                key.to_public_key().unwrap(),
+            )
+            .issuer_cert(&root, &key)
+            .ca(true)
+            .key_usage(ku)
+            .build()
+            .unwrap();
+
+        let leaf = CertificateBuilder::new()
+            .validity(vf, vt)
+            .subject(
+                DirectoryName::new_common_name("leaf.example"),
+                key.to_public_key().unwrap(),
+            )
+            .issuer_cert(&inter, &key)
+            .build()
+            .unwrap();
+
+        let err = leaf
+            .verifier()
+            .exact_date(&now)
+            .chain([&inter, &root].into_iter())
+            .verify()
+            .unwrap_err();
+        assert!(matches!(
+            err,
+            CertError::InvalidChain {
+                source: CaChainError::IssuerIsNotCA { .. }
+            }
+        ));
+    }
+
+    #[test]
+    fn reject_unsupported_critical_extension() {
+        let key = PrivateKey::generate_rsa(2048).unwrap();
+        let vf = UtcDate::ymd(2025, 1, 1).unwrap();
+        let vt = UtcDate::ymd(2028, 1, 1).unwrap();
+        let now = UtcDate::ymd(2026, 6, 1).unwrap();
+
+        let root = CertificateBuilder::new()
+            .validity(vf.clone(), vt.clone())
+            .self_signed(DirectoryName::new_common_name("Root CA"), &key)
+            .ca(true)
+            .build()
+            .unwrap();
+
+        let mut inter = CertificateBuilder::new()
+            .validity(vf.clone(), vt.clone())
+            .subject(
+                DirectoryName::new_common_name("Constrained Inter"),
+                key.to_public_key().unwrap(),
+            )
+            .issuer_cert(&root, &key)
+            .ca(true)
+            .build()
+            .unwrap();
+
+        // Critical NameConstraints (OID 2.5.29.30) is unhandled and must be rejected.
+        // DER: SEQUENCE { OID 2.5.29.30, BOOLEAN TRUE, OCTET STRING { 30 00 } }
+        let nc_ext: Extension = picky_asn1_der::from_bytes(&[
+            0x30, 0x0c, 0x06, 0x03, 0x55, 0x1d, 0x1e, 0x01, 0x01, 0xff, 0x04, 0x02, 0x30, 0x00,
+        ])
+        .unwrap();
+        inter.details.tbs_certificate.extensions.0.0.push(nc_ext);
+
+        let leaf = CertificateBuilder::new()
+            .validity(vf, vt)
+            .subject(
+                DirectoryName::new_common_name("leaf.example"),
+                key.to_public_key().unwrap(),
+            )
+            .issuer_cert(&inter, &key)
+            .build()
+            .unwrap();
+
+        let err = leaf
+            .verifier()
+            .exact_date(&now)
+            .chain([&inter, &root].into_iter())
+            .verify()
+            .unwrap_err();
+        assert!(matches!(
+            err,
+            CertError::InvalidCertificate { source, .. }
+                if matches!(*source, CertError::UnsupportedCriticalExtension { ref oid } if oid == "2.5.29.30")
+        ));
+    }
+
+    #[test]
+    fn reject_mismatched_tbs_signature_algorithm() {
+        let key = PrivateKey::generate_rsa(2048).unwrap();
+        let vf = UtcDate::ymd(2025, 1, 1).unwrap();
+        let vt = UtcDate::ymd(2028, 1, 1).unwrap();
+        let now = UtcDate::ymd(2026, 6, 1).unwrap();
+
+        let root = CertificateBuilder::new()
+            .validity(vf.clone(), vt.clone())
+            .self_signed(DirectoryName::new_common_name("Root CA"), &key)
+            .ca(true)
+            .build()
+            .unwrap();
+
+        let mut leaf = CertificateBuilder::new()
+            .validity(vf, vt)
+            .subject(
+                DirectoryName::new_common_name("leaf.example"),
+                key.to_public_key().unwrap(),
+            )
+            .issuer_cert(&root, &key)
+            .build()
+            .unwrap();
+
+        // Alter outer signature_algorithm so it differs from tbs_certificate.signature.
+        leaf.details.signature_algorithm = AlgorithmIdentifier::new_sha512_with_rsa_encryption();
+
+        let err = leaf
+            .verifier()
+            .exact_date(&now)
+            .chain([&root].into_iter())
+            .verify()
+            .unwrap_err();
+        assert!(matches!(
+            err,
+            CertError::InvalidCertificate { source, .. }
+                if matches!(*source, CertError::SignatureAlgorithmMismatch)
+        ));
     }
 }
