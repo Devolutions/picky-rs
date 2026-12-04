@@ -6,6 +6,30 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [[0.16.0](https://github.com/Devolutions/picky-rs/compare/picky-asn1-x509-v0.15.6...picky-asn1-x509-v0.16.0)] - 2026-12-04
+
+### <!-- 7 -->Build
+
+- [**breaking**] Check MSRV on fresh resolution and pin Rust 1.89 ([#608](https://github.com/Devolutions/picky-rs/issues/608)) ([d8135471bc](https://github.com/Devolutions/picky-rs/commit/d8135471bca2e79032d9cbc5358371ca22e02d17)) 
+
+  Every crypto-bigint 0.7 release that builds on Rust 1.85 is yanked. The
+  MSRV jobs still passed because they built against the committed lock,
+  which held the yanked 0.7.5, and checked only default features. They now
+  generate a fresh MSRV-aware lock and check all features, so release PRs
+  can keep updating every dependency while MSRV regressions still surface.
+  picky-krb is now checked as well.
+  
+  picky-asn1-x509 now declares Rust 1.87, since its `legacy` feature pulls
+  in crypto-bigint.
+  
+  Both lock files are refreshed to the latest versions. aes 0.9.4 and uuid
+  1.29.3 need Rust 1.89, so the pinned toolchain moves from 1.88 to 1.89.
+  The new 1.89 lints are fixed in picky and picky-crypto-testsuite, and
+  the contract module expects rustdoc's redundant explicit link lint,
+  since CONTRACT.md is frozen.
+
+
+
 ## [[0.15.6](https://github.com/Devolutions/picky-rs/compare/picky-asn1-x509-v0.15.5...picky-asn1-x509-v0.15.6)] - 2026-10-26
 
 ### <!-- 6 -->Documentation

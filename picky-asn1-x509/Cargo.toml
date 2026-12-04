@@ -1,6 +1,6 @@
 [package]
 name = "picky-asn1-x509"
-version = "0.15.6"
+version = "0.16.0"
 authors = [
     "Benoît CORTIER <bcortier@devolutions.net>",
     "Sergey Noskov <snoskov@avito.ru>",
