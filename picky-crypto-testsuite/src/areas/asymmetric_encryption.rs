@@ -76,43 +76,43 @@ pub fn run(p: &CryptoProvider, _: Options) {
                         }
                     }
                 }
-                if !nonempty_label && v::string(t, "result") == "valid" {
-                    if let Ok(e) = helpers::asymmetric_encryptor(p, a) {
-                        if let Some(encrypted) = c.outcome(
-                            &id,
-                            Expect::Success,
-                            (!rsa_public_must(&public)).then_some((Algorithm::AsymmetricEncryption(a), false)),
-                            || e.encrypt(PublicKey(&public), &msg),
-                        ) {
-                            c.check(&id, encrypted.len() == bits.div_ceil(8), "RSA ciphertext length");
-                            if let Ok(again) = e.encrypt(PublicKey(&public), &msg) {
-                                c.check(
-                                    &id,
-                                    again.as_ref() != encrypted.as_ref(),
-                                    "two encryptions of one message are identical",
-                                );
-                            }
-                            if let Some(key) = key
-                                .as_ref()
-                                .filter(|k| c.key_supports(&id, &***k, KeyOperation::Decrypt(a)))
-                            {
-                                if let Some(out) = c.call(&id, Expect::Success, || key.decrypt(a, &encrypted)) {
-                                    c.bytes(&id, &out, &msg);
-                                }
-                            }
+                if !nonempty_label
+                    && v::string(t, "result") == "valid"
+                    && let Ok(e) = helpers::asymmetric_encryptor(p, a)
+                {
+                    if let Some(encrypted) = c.outcome(
+                        &id,
+                        Expect::Success,
+                        (!rsa_public_must(&public)).then_some((Algorithm::AsymmetricEncryption(a), false)),
+                        || e.encrypt(PublicKey(&public), &msg),
+                    ) {
+                        c.check(&id, encrypted.len() == bits.div_ceil(8), "RSA ciphertext length");
+                        if let Ok(again) = e.encrypt(PublicKey(&public), &msg) {
+                            c.check(
+                                &id,
+                                again.as_ref() != encrypted.as_ref(),
+                                "two encryptions of one message are identical",
+                            );
                         }
-                        let too_long = rsa_plaintext_limit(a, bits.div_ceil(8)) + 1;
-                        c.call(
-                            &format!("{id}/plaintext too long"),
-                            Expect::Error(Error::InvalidInput),
-                            || e.encrypt(PublicKey(&public), &vec![0; too_long]),
-                        );
-                        c.call(
-                            &format!("{id}/bad public key"),
-                            Expect::Error(Error::InvalidKey),
-                            || e.encrypt(PublicKey(&[]), &msg),
-                        );
+                        if let Some(key) = key
+                            .as_ref()
+                            .filter(|k| c.key_supports(&id, &***k, KeyOperation::Decrypt(a)))
+                            && let Some(out) = c.call(&id, Expect::Success, || key.decrypt(a, &encrypted))
+                        {
+                            c.bytes(&id, &out, &msg);
+                        }
                     }
+                    let too_long = rsa_plaintext_limit(a, bits.div_ceil(8)) + 1;
+                    c.call(
+                        &format!("{id}/plaintext too long"),
+                        Expect::Error(Error::InvalidInput),
+                        || e.encrypt(PublicKey(&public), &vec![0; too_long]),
+                    );
+                    c.call(
+                        &format!("{id}/bad public key"),
+                        Expect::Error(Error::InvalidKey),
+                        || e.encrypt(PublicKey(&[]), &msg),
+                    );
                 }
             }
         }

@@ -91,20 +91,19 @@ pub fn run(p: &CryptoProvider, _: Options) {
                 &der::padded(&r.bytes("Z"), width),
                 reason.contains("fails PKV"),
             );
-            if reason.starts_with('P') && c.key_supports(&id, &*key, KeyOperation::Agree(a)) {
-                if let Ok(ephemeral) = helpers::key_agreement(p, a) {
-                    if let Some((static_secret, ephemeral_secret)) =
-                        c.call(&format!("{id}/ephemeral with static"), Expect::Success, || {
-                            let e = ephemeral.generate_ephemeral()?;
-                            let ep = e.public_key()?;
-                            let static_secret = key.agree(a, &ep)?;
-                            let ephemeral_secret = e.agree(&public)?;
-                            Ok((static_secret, ephemeral_secret))
-                        })
-                    {
-                        c.bytes(&id, &static_secret, &ephemeral_secret);
-                    }
-                }
+            if reason.starts_with('P')
+                && c.key_supports(&id, &*key, KeyOperation::Agree(a))
+                && let Ok(ephemeral) = helpers::key_agreement(p, a)
+                && let Some((static_secret, ephemeral_secret)) =
+                    c.call(&format!("{id}/ephemeral with static"), Expect::Success, || {
+                        let e = ephemeral.generate_ephemeral()?;
+                        let ep = e.public_key()?;
+                        let static_secret = key.agree(a, &ep)?;
+                        let ephemeral_secret = e.agree(&public)?;
+                        Ok((static_secret, ephemeral_secret))
+                    })
+            {
+                c.bytes(&id, &static_secret, &ephemeral_secret);
             }
         }
     }
@@ -199,16 +198,15 @@ pub fn run(p: &CryptoProvider, _: Options) {
         ) {
             exported(&mut c, &id, &*key, &public);
             agree_kat(&mut c, &id, &*key, a, &peer, &secret, false);
-            if c.key_supports(&id, &*key, KeyOperation::Agree(a)) {
-                if let Ok(e) = helpers::key_agreement(p, a) {
-                    if let Some((sa, sb)) = c.call(&id, Expect::Success, || {
-                        let ephemeral = e.generate_ephemeral()?;
-                        let ep = ephemeral.public_key()?;
-                        Ok((key.agree(a, &ep)?, ephemeral.agree(&public)?))
-                    }) {
-                        c.bytes(&id, &sa, &sb);
-                    }
-                }
+            if c.key_supports(&id, &*key, KeyOperation::Agree(a))
+                && let Ok(e) = helpers::key_agreement(p, a)
+                && let Some((sa, sb)) = c.call(&id, Expect::Success, || {
+                    let ephemeral = e.generate_ephemeral()?;
+                    let ep = ephemeral.public_key()?;
+                    Ok((key.agree(a, &ep)?, ephemeral.agree(&public)?))
+                })
+            {
+                c.bytes(&id, &sa, &sb);
             }
         }
     }

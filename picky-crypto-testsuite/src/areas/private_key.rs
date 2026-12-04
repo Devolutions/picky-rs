@@ -63,14 +63,14 @@ pub fn run(p: &CryptoProvider, options: Options) {
         ) {
             agree_kat(&mut c, &id, &*key, a, &peer, &der::padded(&r.bytes("Z"), width), false);
             let sign = CURVES.iter().find(|(k, _, _, _, _)| *k == kind).unwrap().2;
-            if c.key_supports(&id, &*key, KeyOperation::Sign(sign)) {
-                if let Some(signature) = c.call(&id, Expect::Success, || key.sign(sign, &r.bytes("OI"))) {
-                    c.check(&id, signature.len() == width * 2, "ECDSA P1363 length");
-                    if let Ok(verifier) = helpers::signature_verifier(p, sign) {
-                        c.call(&id, Expect::Success, || {
-                            verifier.verify(PublicKey(&public), &r.bytes("OI"), &signature)
-                        });
-                    }
+            if c.key_supports(&id, &*key, KeyOperation::Sign(sign))
+                && let Some(signature) = c.call(&id, Expect::Success, || key.sign(sign, &r.bytes("OI")))
+            {
+                c.check(&id, signature.len() == width * 2, "ECDSA P1363 length");
+                if let Ok(verifier) = helpers::signature_verifier(p, sign) {
+                    c.call(&id, Expect::Success, || {
+                        verifier.verify(PublicKey(&public), &r.bytes("OI"), &signature)
+                    });
                 }
             }
         }
@@ -121,12 +121,12 @@ pub fn run(p: &CryptoProvider, options: Options) {
             true,
         ) {
             exported(&mut c, &id, &*key, &t.public);
-            if c.key_supports(&id, &*key, KeyOperation::Sign(SignatureAlgorithm::Ed25519)) {
-                if let Some(sig) = c.call(&id, Expect::Success, || {
+            if c.key_supports(&id, &*key, KeyOperation::Sign(SignatureAlgorithm::Ed25519))
+                && let Some(sig) = c.call(&id, Expect::Success, || {
                     key.sign(SignatureAlgorithm::Ed25519, &t.message)
-                }) {
-                    c.bytes(&id, &sig, &t.signature);
-                }
+                })
+            {
+                c.bytes(&id, &sig, &t.signature);
             }
         }
         let mismatched = der::ed(&t.seed, Some(select::ed25519_other_public(&t.public)));
@@ -353,12 +353,12 @@ pub fn inconsistent_decryption(
             "inconsistent RSA decryption: {algorithm:?} ciphertext from {source:?}"
         ));
         let id = format!("{id}/{source:?} ciphertext");
-        if c.key_supports(&id, base, KeyOperation::Decrypt(algorithm)) {
-            if let Some(positive) = c.call(&format!("{id}/positive control"), Expect::Success, || {
+        if c.key_supports(&id, base, KeyOperation::Decrypt(algorithm))
+            && let Some(positive) = c.call(&format!("{id}/positive control"), Expect::Success, || {
                 base.decrypt(algorithm, &ciphertext)
-            }) {
-                c.bytes(&id, &positive, &expected);
-            }
+            })
+        {
+            c.bytes(&id, &positive, &expected);
         }
         if let Some(plaintext) = c.call(&id, Expect::Either(Error::InvalidKey), || {
             key.decrypt(algorithm, &ciphertext)

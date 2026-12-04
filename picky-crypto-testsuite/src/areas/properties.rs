@@ -95,37 +95,37 @@ pub fn run(p: &CryptoProvider, _: Options) {
                 Ok(())
             });
         }
-        if protections[0] {
-            if let Some(tag) = c.call(&id, Expect::Success, || helpers::compute_mac(p, a, &key, &data)) {
-                let tag = tag.into_inner();
-                c.check(
-                    &id,
-                    tag.len() == HASHES[index + 2].output_len(),
-                    "empty-key MAC must return a full tag",
-                );
-                if protections[1] {
-                    if let Some(verified) = c.call(&id, Expect::Success, || {
-                        helpers::verify_mac(p, a, &key, &data, &tag, tag.len())
-                    }) {
-                        c.check(&id, verified, "empty-key generated tag did not verify");
-                    }
-                }
-                c.property(&format!("{id}/chunking"), any::<usize>(), |split| {
-                    let split = split % (data.len() + 1);
-                    let mut context = MacGeneration::start(e, &key).map_err(error)?;
-                    context.update(&data[..split]).map_err(error)?;
-                    context.update(&data[split..]).map_err(error)?;
-                    let chunked = context.finish().map_err(error)?.into_inner();
-                    prop_assert_eq!(chunked.as_slice(), tag.as_slice(), "{}", id);
-                    if protections[1] {
-                        let mut verifier = MacVerification::start(e, &key).map_err(error)?;
-                        verifier.update(&data[..split]).map_err(error)?;
-                        verifier.update(&data[split..]).map_err(error)?;
-                        prop_assert!(verifier.finish().map_err(error)?.verify(&tag, tag.len()), "{}", id);
-                    }
-                    Ok(())
-                });
+        if protections[0]
+            && let Some(tag) = c.call(&id, Expect::Success, || helpers::compute_mac(p, a, &key, &data))
+        {
+            let tag = tag.into_inner();
+            c.check(
+                &id,
+                tag.len() == HASHES[index + 2].output_len(),
+                "empty-key MAC must return a full tag",
+            );
+            if protections[1]
+                && let Some(verified) = c.call(&id, Expect::Success, || {
+                    helpers::verify_mac(p, a, &key, &data, &tag, tag.len())
+                })
+            {
+                c.check(&id, verified, "empty-key generated tag did not verify");
             }
+            c.property(&format!("{id}/chunking"), any::<usize>(), |split| {
+                let split = split % (data.len() + 1);
+                let mut context = MacGeneration::start(e, &key).map_err(error)?;
+                context.update(&data[..split]).map_err(error)?;
+                context.update(&data[split..]).map_err(error)?;
+                let chunked = context.finish().map_err(error)?.into_inner();
+                prop_assert_eq!(chunked.as_slice(), tag.as_slice(), "{}", id);
+                if protections[1] {
+                    let mut verifier = MacVerification::start(e, &key).map_err(error)?;
+                    verifier.update(&data[..split]).map_err(error)?;
+                    verifier.update(&data[split..]).map_err(error)?;
+                    prop_assert!(verifier.finish().map_err(error)?.verify(&tag, tag.len()), "{}", id);
+                }
+                Ok(())
+            });
         }
     }
     if let Ok(e) = helpers::stream_cipher(p, StreamCipherAlgorithm::Rc4) {
@@ -299,18 +299,18 @@ pub fn run(p: &CryptoProvider, _: Options) {
         let id = "rfc/rfc8032.txt/7.1/Ed25519 property key";
         if let Some(key) = c.call(id, Expect::Success, || loader.load(PrivateKeyMaterial::Pkcs8(&encoded))) {
             let a = SignatureAlgorithm::Ed25519;
-            if c.key_supports(id, &*key, KeyOperation::Sign(a)) {
-                if let Ok(verifier) = helpers::signature_verifier(p, a) {
-                    c.property("Ed25519/published message sign verify", 0..messages.len(), |index| {
-                        let (id, data) = &messages[index];
-                        let sig = key.sign(a, data).map_err(error)?;
-                        verifier
-                            .verify(PublicKey(&t.public), data, &sig)
-                            .map_err(error)
-                            .map_err(|e| TestCaseError::fail(format!("{id}: {e}")))?;
-                        Ok(())
-                    });
-                }
+            if c.key_supports(id, &*key, KeyOperation::Sign(a))
+                && let Ok(verifier) = helpers::signature_verifier(p, a)
+            {
+                c.property("Ed25519/published message sign verify", 0..messages.len(), |index| {
+                    let (id, data) = &messages[index];
+                    let sig = key.sign(a, data).map_err(error)?;
+                    verifier
+                        .verify(PublicKey(&t.public), data, &sig)
+                        .map_err(error)
+                        .map_err(|e| TestCaseError::fail(format!("{id}: {e}")))?;
+                    Ok(())
+                });
             }
         }
     }
@@ -330,22 +330,22 @@ pub fn run(p: &CryptoProvider, _: Options) {
             continue;
         };
         let sign = CURVES.iter().find(|(k, _, _, _, _)| *k == kind).unwrap().2;
-        if c.key_supports(&id, &*key, KeyOperation::Sign(sign)) {
-            if let Ok(verifier) = helpers::signature_verifier(p, sign) {
-                c.property(
-                    &format!("{id}/published message sign verify"),
-                    0..messages.len(),
-                    |index| {
-                        let (id, data) = &messages[index];
-                        let sig = key.sign(sign, data).map_err(error)?;
-                        verifier
-                            .verify(PublicKey(&public), data, &sig)
-                            .map_err(error)
-                            .map_err(|e| TestCaseError::fail(format!("{id}: {e}")))?;
-                        Ok(())
-                    },
-                );
-            }
+        if c.key_supports(&id, &*key, KeyOperation::Sign(sign))
+            && let Ok(verifier) = helpers::signature_verifier(p, sign)
+        {
+            c.property(
+                &format!("{id}/published message sign verify"),
+                0..messages.len(),
+                |index| {
+                    let (id, data) = &messages[index];
+                    let sig = key.sign(sign, data).map_err(error)?;
+                    verifier
+                        .verify(PublicKey(&public), data, &sig)
+                        .map_err(error)
+                        .map_err(|e| TestCaseError::fail(format!("{id}: {e}")))?;
+                    Ok(())
+                },
+            );
         }
     }
     if let Ok(e) = helpers::ffdh_key_agreement(p) {

@@ -182,12 +182,12 @@ fn weak_tdes_checks(c: &mut Checks, e: &dyn Cipher, record: &CipherVector, prote
             transform(e, protection, &weak, iv, input)
         }) {
             c.check(&id, out.len() == input.len(), "weak-key CBC length");
-            if supported(inverse) {
-                if let Some(restored) = c.call(&id, Expect::Either(Error::InvalidKey), || {
+            if supported(inverse)
+                && let Some(restored) = c.call(&id, Expect::Either(Error::InvalidKey), || {
                     transform(e, inverse, &weak, iv, &out)
-                }) {
-                    c.bytes(&id, &restored, input);
-                }
+                })
+            {
+                c.bytes(&id, &restored, input);
             }
         }
     }

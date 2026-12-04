@@ -335,7 +335,7 @@ impl AuthenticodeSignature {
             )
     }
 
-    pub fn authenticode_verifier(&self) -> AuthenticodeValidator {
+    pub fn authenticode_verifier(&self) -> AuthenticodeValidator<'_> {
         AuthenticodeValidator {
             authenticode_signature: self,
             inner: RefCell::new(AuthenticodeValidatorInner {
@@ -3104,7 +3104,7 @@ mod tests {
             let err = verify_against_ctl(&authroot(), &leaf, &[leaf.clone(), root.clone()], &[]).unwrap_err();
             assert!(matches!(err, AuthenticodeError::CAIsNotTrusted));
 
-            let err = verify_against_ctl(&authroot(), &leaf, &[leaf.clone()], &[root]).unwrap_err();
+            let err = verify_against_ctl(&authroot(), &leaf, std::slice::from_ref(&leaf), &[root]).unwrap_err();
             assert!(matches!(err, AuthenticodeError::CAIsNotTrusted));
         }
 
@@ -3115,7 +3115,8 @@ mod tests {
             let err = verify_against_ctl(&authroot(), &leaf, &[leaf.clone(), microsoft_root()], &[]).unwrap_err();
             assert!(matches!(err, AuthenticodeError::RootCertificateUnavailable));
 
-            let err = verify_against_ctl(&authroot(), &leaf, &[leaf.clone()], &[microsoft_root()]).unwrap_err();
+            let err =
+                verify_against_ctl(&authroot(), &leaf, std::slice::from_ref(&leaf), &[microsoft_root()]).unwrap_err();
             assert!(matches!(err, AuthenticodeError::RootCertificateUnavailable));
         }
     }
