@@ -46,6 +46,10 @@ pub enum JwsError {
         source: std::string::FromUtf8Error,
         input: Vec<u8>,
     },
+
+    /// unsupported critical header parameter (RFC 7515 Section 4.1.11)
+    #[error("unsupported critical JWS header parameter")]
+    UnsupportedCriticalHeader,
 }
 
 impl From<rsa::errors::Error> for JwsError {
@@ -385,6 +389,9 @@ impl<'repr> RawJws<'repr> {
 
     /// Verifies signature and returns a verified `Jws` structure.
     pub fn verify(self, public_key: &PublicKey) -> Result<Jws, JwsError> {
+        if self.header.additional.contains_key("crit") {
+            return Err(JwsError::UnsupportedCriticalHeader);
+        }
         verify_signature(&self.compact_repr, public_key, self.header.alg)?;
         Ok(self.discard_signature())
     }
@@ -664,5 +671,17 @@ mod tests {
 
         let err = Jws::decode("abc", &public_key).err().unwrap();
         assert_eq!(err.to_string(), "input isn\'t a valid token string: abc");
+    }
+
+    #[test]
+    fn reject_unsupported_crit_header() {
+        let public_key = get_private_key_1().to_public_key().unwrap();
+        // Header: {"alg":"RS256","crit":["x-unknown"],"x-unknown":true}
+        let header_b64 =
+            general_purpose::URL_SAFE_NO_PAD.encode(r#"{"alg":"RS256","crit":["x-unknown"],"x-unknown":true}"#);
+        let token = format!("{header_b64}.aGVsbG8.AAAA");
+
+        let err = Jws::decode(&token, &public_key).unwrap_err();
+        assert!(matches!(err, JwsError::UnsupportedCriticalHeader));
     }
 }
