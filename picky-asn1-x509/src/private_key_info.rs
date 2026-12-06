@@ -2,8 +2,8 @@ use crate::{AlgorithmIdentifier, AlgorithmIdentifierParameters, EcParameters, En
 
 use picky_asn1::tag::TagPeeker;
 use picky_asn1::wrapper::{
-    BitStringAsn1, ExplicitContextTag0, ExplicitContextTag1, IntegerAsn1, ObjectIdentifierAsn1, OctetStringAsn1,
-    OctetStringAsn1Container, Optional,
+    BitStringAsn1, ExplicitContextTag0, ExplicitContextTag1, ImplicitContextTag1, IntegerAsn1, ObjectIdentifierAsn1,
+    OctetStringAsn1, OctetStringAsn1Container, Optional,
 };
 #[cfg(not(feature = "legacy"))]
 use serde::Deserialize;
@@ -41,7 +41,7 @@ pub type EncapsulatedEcSecret = OctetStringAsn1;
 ///      privateKey                PrivateKey,
 ///      attributes           [0]  IMPLICIT Attributes OPTIONAL,
 ///      ...,
-///      [[2: publicKey       [1] PublicKey OPTIONAL ]],
+///      [[2: publicKey       [1] IMPLICIT PublicKey OPTIONAL ]],
 ///      ...
 /// }
 ///
@@ -77,7 +77,7 @@ pub type EncapsulatedEcSecret = OctetStringAsn1;
 /// `attributes` is a set of attributes.  These are the extended
 /// information that is encrypted along with the private-key
 /// information.
-#[derive(Serialize, Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PrivateKeyInfo {
     pub version: u8,
     pub private_key_algorithm: AlgorithmIdentifier,
@@ -181,6 +181,33 @@ impl PrivateKeyInfo {
     }
 }
 
+// Keep the public field type stable while encoding its RFC-required implicit tag.
+#[derive(Serialize)]
+struct PrivateKeyInfoSerializer<'a> {
+    version: &'a u8,
+    private_key_algorithm: &'a AlgorithmIdentifier,
+    private_key: &'a PrivateKeyValue,
+    public_key: Option<ImplicitContextTag1<&'a Optional<BitStringAsn1>>>,
+}
+
+impl ser::Serialize for PrivateKeyInfo {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: ser::Serializer,
+    {
+        PrivateKeyInfoSerializer {
+            version: &self.version,
+            private_key_algorithm: &self.private_key_algorithm,
+            private_key: &self.private_key,
+            public_key: self
+                .public_key
+                .as_ref()
+                .map(|public_key| ImplicitContextTag1(&public_key.0)),
+        }
+        .serialize(serializer)
+    }
+}
+
 impl<'de> de::Deserialize<'de> for PrivateKeyInfo {
     fn deserialize<D>(deserializer: D) -> Result<Self, <D as de::Deserializer<'de>>::Error>
     where
@@ -230,7 +257,9 @@ impl<'de> de::Deserialize<'de> for PrivateKeyInfo {
                 let mut last_tag = seq.next_element::<TagPeeker>()?;
 
                 if let Some(tag) = &last_tag {
-                    if tag.next_tag != ExplicitContextTag1::<BitStringAsn1>::TAG {
+                    if tag.next_tag != ExplicitContextTag1::<BitStringAsn1>::TAG
+                        && tag.next_tag != ImplicitContextTag1::<BitStringAsn1>::TAG
+                    {
                         // We found attributes, we don't support them yet so skip them
                         last_tag = seq.next_element::<TagPeeker>()?;
                     }
@@ -241,6 +270,12 @@ impl<'de> de::Deserialize<'de> for PrivateKeyInfo {
                     Some(tag) if tag.next_tag == ExplicitContextTag1::<BitStringAsn1>::TAG => {
                         let public_key =
                             seq_next_element!(seq, ExplicitContextTag1<BitStringAsn1>, PrivateKeyInfo, "BitStringAsn1");
+
+                        Some(ExplicitContextTag1(Optional(public_key.0)))
+                    }
+                    Some(tag) if tag.next_tag == ImplicitContextTag1::<BitStringAsn1>::TAG => {
+                        let public_key =
+                            seq_next_element!(seq, ImplicitContextTag1<BitStringAsn1>, PrivateKeyInfo, "BitStringAsn1");
 
                         Some(ExplicitContextTag1(Optional(public_key.0)))
                     }
@@ -601,6 +636,19 @@ mod tests {
     use base64::Engine as _;
     use base64::engine::general_purpose;
     use picky_asn1::bit_string::BitString;
+
+    #[test]
+    // oracle: mutant accept previously emitted explicit public-key tags
+    fn legacy_explicit_public_key_tag_is_accepted() {
+        let encoded = hex::decode(
+            "3053020101300506032b657004220420001abbb5391e7ba61776f76e98c55d2e0d05e667780103ae609b0b87d4452819a123032100417f6ba7006aae10f0decb83fbf3fb04c64fadf82190072f0ee35034ecb5ace0",
+        )
+        .unwrap();
+
+        let private_key_info = picky_asn1_der::from_bytes::<PrivateKeyInfo>(&encoded).unwrap();
+
+        assert!(private_key_info.public_key.is_some());
+    }
 
     #[test]
     fn pkcs_8_private_key() {

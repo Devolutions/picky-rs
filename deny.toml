@@ -1,3 +1,8 @@
+[advisories]
+ignore = [
+    { id = "RUSTSEC-2026-0543", reason = "The workspace exposes chrono conversions and has no patched chrono release to upgrade to." },
+]
+
 [bans]
 multiple-versions = "allow"
 

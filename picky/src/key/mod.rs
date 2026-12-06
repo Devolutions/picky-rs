@@ -1289,47 +1289,55 @@ mod tests {
 
     #[test]
     #[cfg_attr(debug_assertions, ignore)] // this test is slow in debug
-    fn ring_understands_picky_pkcs8_rsa() {
-        // Make sure we're generating pkcs8 understood by the `ring` crate
+    // oracle: reference aws-lc-rs 1.19.0
+    fn aws_lc_rs_understands_picky_pkcs8_rsa() {
+        // Make sure we're generating PKCS#8 understood by the aws-lc-rs crate.
         let key = PrivateKey::generate_rsa(2048).unwrap();
         let pkcs8 = key.to_pkcs8().unwrap();
-        ring::signature::RsaKeyPair::from_pkcs8(&pkcs8).unwrap();
+        aws_lc_rs::signature::RsaKeyPair::from_pkcs8(&pkcs8).unwrap();
     }
 
     #[rstest]
-    #[case(EcCurve::NistP256, &ring::signature::ECDSA_P256_SHA256_ASN1_SIGNING)]
-    #[case(EcCurve::NistP384, &ring::signature::ECDSA_P384_SHA384_ASN1_SIGNING)]
-    fn ring_understands_picky_pkcs8_ec(
+    #[case(EcCurve::NistP256, &aws_lc_rs::signature::ECDSA_P256_SHA256_ASN1_SIGNING)]
+    #[case(EcCurve::NistP384, &aws_lc_rs::signature::ECDSA_P384_SHA384_ASN1_SIGNING)]
+    // oracle: reference aws-lc-rs 1.19.0
+    fn aws_lc_rs_understands_picky_pkcs8_ec(
         #[case] curve: EcCurve,
-        #[case] signing_alg: &'static ring::signature::EcdsaSigningAlgorithm,
+        #[case] signing_alg: &'static aws_lc_rs::signature::EcdsaSigningAlgorithm,
     ) {
-        // Make sure we're generating pkcs8 understood by the `ring` crate
+        // Make sure we're generating PKCS#8 understood by the aws-lc-rs crate.
         let key = PrivateKey::generate_ec(curve).unwrap();
         let pkcs8 = key.to_pkcs8().unwrap();
-        let rng = ring::rand::SystemRandom::new();
 
-        ring::signature::EcdsaKeyPair::from_pkcs8(signing_alg, &pkcs8, &rng).unwrap();
+        aws_lc_rs::signature::EcdsaKeyPair::from_pkcs8(signing_alg, &pkcs8).unwrap();
     }
 
-    // Read from x25519 keys is not supported in `ring`, because it is mainly used for key
-    // exchange for which key serialization/deserialization is not needed at all. But we support,
-    // just to be consistent with OpenSSL and RFC https://www.rfc-editor.org/rfc/rfc8410
+    // aws-lc-rs does not parse X25519 keys because they are mainly used for key exchange.
+    // Picky parses them for consistency with OpenSSL and RFC 8410.
     #[test]
-    fn ring_understands_picky_pkcs8_ed25519() {
-        // Make sure we're generating pkcs8 understood by the `ring` crate.
-        // `ring` is very specific about the format of the ED25519 private key, and in contrast
-        // to OpenSSL, it uses newer v2 version of `PrivateKeyInfo` structure (`OneAsymmetricKey`)
-        // which always includes public key in the private key structure.
+    // oracle: reference aws-lc-rs 1.19.0
+    fn aws_lc_rs_understands_picky_pkcs8_ed25519() {
+        // Make sure aws-lc-rs can parse version 2 documents with a public key.
         let key = PrivateKey::generate_ed(EdAlgorithm::Ed25519, true).unwrap();
         let pkcs8 = key.to_pkcs8().unwrap();
 
-        ring::signature::Ed25519KeyPair::from_pkcs8(&pkcs8).unwrap();
+        aws_lc_rs::signature::Ed25519KeyPair::from_pkcs8(&pkcs8).unwrap();
     }
 
     #[test]
-    fn ring_ed25519_pkcs8_keys_could_be_parsed() {
-        let rng = ring::rand::SystemRandom::new();
-        let pkcs8_bytes = ring::signature::Ed25519KeyPair::generate_pkcs8(&rng).unwrap();
+    // oracle: spec RFC 8410 §7
+    fn ed25519_pkcs8_public_key_uses_implicit_context_tag() {
+        let key = PrivateKey::generate_ed(EdAlgorithm::Ed25519, true).unwrap();
+        let pkcs8 = key.to_pkcs8().unwrap();
+
+        assert_eq!(pkcs8[pkcs8.len() - 35], 0x81);
+    }
+
+    #[test]
+    // oracle: reference aws-lc-rs 1.19.0
+    fn aws_lc_rs_ed25519_pkcs8_keys_could_be_parsed() {
+        let rng = aws_lc_rs::rand::SystemRandom::new();
+        let pkcs8_bytes = aws_lc_rs::signature::Ed25519KeyPair::generate_pkcs8(&rng).unwrap();
 
         let key = PrivateKey::from_pkcs8(&pkcs8_bytes).unwrap();
         let _pair = EdKeypair::try_from(&key).unwrap();
