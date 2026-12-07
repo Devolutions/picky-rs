@@ -82,7 +82,7 @@ inout = "0.2.2"
 pretty_assertions = "1.4"
 cfg-if = "1.0"
 rand_chacha = "0.10"
-aws-lc-rs = "1"
+aws-lc-rs = { version = "1", default-features = false, features = ["alloc", "aws-lc-sys"] }
 rstest = "0.26"
 expect-test = "1"
 tempfile = "3.22"
