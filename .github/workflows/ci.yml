@@ -205,6 +205,20 @@ jobs:
       - name: Check Cargo.lock versions
         run: cargo --locked xtask check-no-downgrade --base HEAD^
 
+  dependency-review:
+    name: Dependency review
+    if: ${{ github.event_name == 'pull_request' }}
+    needs: [formatting]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Run dependency review
+        uses: actions/dependency-review-action@v5
+
   feature-powerset:
     name: Feature powerset
     needs: [formatting]
@@ -286,7 +300,7 @@ jobs:
   success:
     name: Success
     if: ${{ always() }}
-    needs: [formatting, lints, lints-wasm, tests, msrv, dotnet-tests, no-downgrade, feature-powerset, docs, deny, picky-crypto-checks]
+    needs: [formatting, lints, lints-wasm, tests, msrv, dotnet-tests, no-downgrade, dependency-review, feature-powerset, docs, deny, picky-crypto-checks]
     runs-on: ubuntu-latest
 
     steps:
