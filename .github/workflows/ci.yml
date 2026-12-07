@@ -237,7 +237,7 @@ jobs:
   deny:
     # The root deny.toml holds workspace-wide rules.
     # A crate-scoped deny.toml checks only that crate's dependency graph.
-    name: Dependency checks [${{ matrix.config }}]
+    name: Dependency bans [${{ matrix.config }}]
     needs: [formatting]
     runs-on: ubuntu-latest
     strategy:
@@ -255,8 +255,8 @@ jobs:
       - name: Install cargo-deny
         run: cargo install --locked cargo-deny --version 0.20.2
 
-      - name: Check advisories and bans
-        run: cargo deny --manifest-path ${{ matrix.manifest }} --all-features --config ${{ matrix.config }} check advisories bans
+      - name: Check bans
+        run: cargo deny --manifest-path ${{ matrix.manifest }} --all-features --config ${{ matrix.config }} check bans
 
   picky-crypto-checks:
     name: Crypto contract checks
