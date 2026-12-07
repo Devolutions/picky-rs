@@ -2,8 +2,8 @@ use crate::{AlgorithmIdentifier, AlgorithmIdentifierParameters, EcParameters, En
 
 use picky_asn1::tag::TagPeeker;
 use picky_asn1::wrapper::{
-    BitStringAsn1, ExplicitContextTag0, ExplicitContextTag1, IntegerAsn1, ObjectIdentifierAsn1, OctetStringAsn1,
-    OctetStringAsn1Container, Optional,
+    BitStringAsn1, ExplicitContextTag0, ExplicitContextTag1, ImplicitContextTag1, IntegerAsn1, ObjectIdentifierAsn1,
+    OctetStringAsn1, OctetStringAsn1Container, Optional,
 };
 #[cfg(not(feature = "legacy"))]
 use serde::Deserialize;
@@ -26,13 +26,9 @@ pub const PRIVATE_KEY_INFO_VERSION_2: u8 = 1;
 
 pub type EncapsulatedEcSecret = OctetStringAsn1;
 
-/// [Public-Key Cryptography Standards (PKCS) #8](https://tools.ietf.org/html/rfc5208#section-5)
-/// [Asymmetric Key Packages](https://tools.ietf.org/html/rfc5958#section-2)
+/// [Public-Key Cryptography Standards (PKCS) #8][rfc5208] "Private-Key Information Syntax" and [Asymmetric Key Packages][rfc5958] "Asymmetric Key Package CMS Content Type".
 ///
-/// # Section 5
-///
-/// Private-key information shall have ASN.1 type `OneAsymmetricKey` (Backwards-compatible with
-/// `PrivateKeyInfo` from RFC5208):
+/// Private-key information shall have ASN.1 type `OneAsymmetricKey` (backwards-compatible with `PrivateKeyInfo` from RFC 5208):
 ///
 /// ```not_rust
 /// OneAsymmetricKey ::= SEQUENCE {
@@ -41,7 +37,7 @@ pub type EncapsulatedEcSecret = OctetStringAsn1;
 ///      privateKey                PrivateKey,
 ///      attributes           [0]  IMPLICIT Attributes OPTIONAL,
 ///      ...,
-///      [[2: publicKey       [1] PublicKey OPTIONAL ]],
+///      [[2: publicKey       [1]  IMPLICIT PublicKey OPTIONAL ]],
 ///      ...
 /// }
 ///
@@ -58,32 +54,57 @@ pub type EncapsulatedEcSecret = OctetStringAsn1;
 ///
 /// The fields of type `OneAsymmetricKey` have the following meanings:
 ///
-/// `version` identifies the version of OneAsymmetricKey.  If publicKey
-/// is present, then version is set to v2(1) else version is set to v1(0).
+/// `version` identifies the version of `OneAsymmetricKey`.
+/// If `publicKey` is present, then `version` is set to `v2(1)`, else `version` is set to `v1(0)`.
 ///
-/// `privateKeyAlgorithm` identifies the private-key algorithm.  One
-/// example of a private-key algorithm is PKCS #1's rsaEncryption.
+/// `privateKeyAlgorithm` identifies the private-key algorithm.
+/// One example of a private-key algorithm is PKCS #1's `rsaEncryption`.
 ///
-/// `privateKey` is an octet string whose contents are the value of the
-/// private key.  The interpretation of the contents is defined in the
-/// registration of the private-key algorithm.  For an RSA private
-/// key, for example, the contents are a BER encoding of a value of
-/// type RSAPrivateKey.
+/// `privateKey` is an octet string whose contents are the value of the private key.
+/// The interpretation of the contents is defined in the registration of the private-key algorithm.
+/// For an RSA private key, for example, the contents are a BER encoding of a value of type `RSAPrivateKey`.
 ///
-/// `publicKey` is OPTIONAL. When present, it contains the public key
-/// encoded in a BIT STRING. The structure within the BIT STRING, if
-/// any, depends on the `privateKeyAlgorithm`
+/// `publicKey` is OPTIONAL.
+/// When present, it contains the public key encoded in a `BIT STRING` tagged `[1] IMPLICIT` (`0x81`), as specified by [RFC 5958][rfc5958] and [RFC 8410][rfc8410] "Private Key Format".
+/// The structure within the `BIT STRING`, if any, depends on the `privateKeyAlgorithm`.
 ///
-/// `attributes` is a set of attributes.  These are the extended
-/// information that is encrypted along with the private-key
-/// information.
-#[derive(Serialize, Debug, Clone, PartialEq, Eq)]
+/// `attributes` is a set of attributes.
+/// These are the extended information that is encrypted along with the private-key information.
+///
+/// [rfc5208]: https://datatracker.ietf.org/doc/html/rfc5208#section-5
+/// [rfc5958]: https://datatracker.ietf.org/doc/html/rfc5958#section-2
+/// [rfc8410]: https://datatracker.ietf.org/doc/html/rfc8410#section-7
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PrivateKeyInfo {
     pub version: u8,
     pub private_key_algorithm: AlgorithmIdentifier,
     pub private_key: PrivateKeyValue,
     // -- attributes (not supported)
+    /// Optional public key bit string.
+    ///
+    /// Keeps the `ExplicitContextTag1` wrapper type for backwards API compatibility.
+    /// Serialization emits `[1] IMPLICIT` (`0x81`) per RFC 5958 and RFC 8410, and deserialization accepts both `[1] IMPLICIT` (`0x81`) and legacy `[1] EXPLICIT` (`0xA1`).
     pub public_key: Option<ExplicitContextTag1<Optional<BitStringAsn1>>>,
+}
+
+impl ser::Serialize for PrivateKeyInfo {
+    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: ser::Serializer,
+    {
+        use ser::SerializeSeq;
+
+        let len = 3 + usize::from(self.public_key.is_some());
+        let mut seq = serializer.serialize_seq(Some(len))?;
+        seq.serialize_element(&self.version)?;
+        seq.serialize_element(&self.private_key_algorithm)?;
+        seq.serialize_element(&self.private_key)?;
+        if let Some(public_key) = &self.public_key {
+            // RFC 5958 §2 and RFC 8410 §7 tag OneAsymmetricKey.publicKey as [1] IMPLICIT (0x81).
+            seq.serialize_element(&ImplicitContextTag1(&(public_key.0).0))?;
+        }
+        seq.end()
+    }
 }
 
 impl PrivateKeyInfo {
@@ -230,14 +251,22 @@ impl<'de> de::Deserialize<'de> for PrivateKeyInfo {
                 let mut last_tag = seq.next_element::<TagPeeker>()?;
 
                 if let Some(tag) = &last_tag {
-                    if tag.next_tag != ExplicitContextTag1::<BitStringAsn1>::TAG {
-                        // We found attributes, we don't support them yet so skip them
+                    if tag.next_tag == ExplicitContextTag0::<()>::TAG {
+                        // Attributes are not supported yet, so skip them before checking for publicKey.
+                        let _ = seq.next_element::<de::IgnoredAny>()?;
                         last_tag = seq.next_element::<TagPeeker>()?;
                     }
                 }
 
-                // OneAssymmetricKey has a public key field, but it's optional
+                // OneAsymmetricKey has an optional publicKey field tagged [1] IMPLICIT (0x81) per RFC 5958.
+                // Legacy [1] EXPLICIT (0xA1) is also accepted for backwards compatibility.
                 let public_key = match last_tag {
+                    Some(tag) if tag.next_tag == ImplicitContextTag1::<BitStringAsn1>::TAG => {
+                        let public_key =
+                            seq_next_element!(seq, ImplicitContextTag1<BitStringAsn1>, PrivateKeyInfo, "BitStringAsn1");
+
+                        Some(ExplicitContextTag1(Optional(public_key.0)))
+                    }
                     Some(tag) if tag.next_tag == ExplicitContextTag1::<BitStringAsn1>::TAG => {
                         let public_key =
                             seq_next_element!(seq, ExplicitContextTag1<BitStringAsn1>, PrivateKeyInfo, "BitStringAsn1");
@@ -716,5 +745,114 @@ mod tests {
         };
 
         check_serde!(expected_pkcs8_ec_key: PrivateKeyInfo in decoded);
+    }
+
+    // RFC 8410 §10.3 Ed25519 v2 key material (with [0] attributes and [1] IMPLICIT publicKey).
+    const RFC8410_ED25519_V2_WITH_ATTRS_B64: &str = "\
+        MHICAQEwBQYDK2VwBCIEINTuctv5E1hK1bbY8fdp+K06/nwoy/HU++CXqI9EdVhC\
+        oB8wHQYKKoZIhvcNAQkJFDEPDA1DdXJkbGUgQ2hhaXJzgSEAGb9ECWmEzf6FQbrB\
+        Z9w7lshQhqowtrbLDFw4rXAxZuE=";
+    const RFC8410_ED25519_SEED: [u8; 32] = [
+        0xd4, 0xee, 0x72, 0xdb, 0xf9, 0x13, 0x58, 0x4a, 0xd5, 0xb6, 0xd8, 0xf1, 0xf7, 0x69, 0xf8, 0xad, 0x3a, 0xfe,
+        0x7c, 0x28, 0xcb, 0xf1, 0xd4, 0xfb, 0xe0, 0x97, 0xa8, 0x8f, 0x44, 0x75, 0x58, 0x42,
+    ];
+    const RFC8410_ED25519_PUBLIC_KEY: [u8; 32] = [
+        0x19, 0xbf, 0x44, 0x09, 0x69, 0x84, 0xcd, 0xfe, 0x85, 0x41, 0xba, 0xc1, 0x67, 0xdc, 0x3b, 0x96, 0xc8, 0x50,
+        0x86, 0xaa, 0x30, 0xb6, 0xb6, 0xcb, 0x0c, 0x5c, 0x38, 0xad, 0x70, 0x31, 0x66, 0xe1,
+    ];
+
+    fn rfc8410_ed25519_v2_implicit_der() -> Vec<u8> {
+        let mut der = Vec::with_capacity(83);
+        der.extend_from_slice(&[
+            0x30, 0x51, // SEQUENCE (81 bytes)
+            0x02, 0x01, 0x01, // version: v2(1)
+            0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, // privateKeyAlgorithm: id-Ed25519
+            0x04, 0x22, 0x04, 0x20, // privateKey: OCTET STRING wrapping CurvePrivateKey OCTET STRING
+        ]);
+        der.extend_from_slice(&RFC8410_ED25519_SEED);
+        der.extend_from_slice(&[
+            0x81, 0x21, 0x00, // publicKey: [1] IMPLICIT BIT STRING (0 unused bits)
+        ]);
+        der.extend_from_slice(&RFC8410_ED25519_PUBLIC_KEY);
+        der
+    }
+
+    // oracle: spec RFC 5958 §2
+    // oracle: spec RFC 8410 §7
+    // oracle: spec RFC 8410 §10.3
+    #[test]
+    fn ed25519_v2_public_key_uses_implicit_tag_1() {
+        let key = PrivateKeyInfo::new_ed_encryption(
+            oids::ed25519(),
+            RFC8410_ED25519_SEED.to_vec(),
+            Some(BitString::with_bytes(RFC8410_ED25519_PUBLIC_KEY.to_vec())),
+        );
+        let expected_der = rfc8410_ed25519_v2_implicit_der();
+
+        check_serde!(key: PrivateKeyInfo in expected_der);
+    }
+
+    // oracle: spec RFC 8410 §10.3
+    #[test]
+    fn rfc8410_ed25519_v2_with_attributes_decodes_implicit_public_key() {
+        let encoded = general_purpose::STANDARD
+            .decode(RFC8410_ED25519_V2_WITH_ATTRS_B64)
+            .expect("invalid base64");
+
+        let decoded: PrivateKeyInfo = picky_asn1_der::from_bytes(&encoded).expect("valid RFC 8410 v2 key");
+        let expected = PrivateKeyInfo::new_ed_encryption(
+            oids::ed25519(),
+            RFC8410_ED25519_SEED.to_vec(),
+            Some(BitString::with_bytes(RFC8410_ED25519_PUBLIC_KEY.to_vec())),
+        );
+
+        assert_eq!(decoded, expected);
+    }
+
+    // oracle: regression #614
+    // oracle: spec RFC 5958 §2
+    #[test]
+    fn legacy_explicit_tag_1_public_key_decodes_and_reencodes_as_implicit() {
+        let mut legacy_der = Vec::with_capacity(85);
+        legacy_der.extend_from_slice(&[
+            0x30, 0x53, // SEQUENCE (83 bytes)
+            0x02, 0x01, 0x01, // version: v2(1)
+            0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, // privateKeyAlgorithm: id-Ed25519
+            0x04, 0x22, 0x04, 0x20, // privateKey: OCTET STRING wrapping CurvePrivateKey OCTET STRING
+        ]);
+        legacy_der.extend_from_slice(&RFC8410_ED25519_SEED);
+        legacy_der.extend_from_slice(&[
+            0xa1, 0x23, // legacy [1] EXPLICIT wrapper (35 bytes)
+            0x03, 0x21, 0x00, // BIT STRING (0 unused bits)
+        ]);
+        legacy_der.extend_from_slice(&RFC8410_ED25519_PUBLIC_KEY);
+
+        let decoded: PrivateKeyInfo = picky_asn1_der::from_bytes(&legacy_der).expect("legacy explicit [1] key");
+        let expected = PrivateKeyInfo::new_ed_encryption(
+            oids::ed25519(),
+            RFC8410_ED25519_SEED.to_vec(),
+            Some(BitString::with_bytes(RFC8410_ED25519_PUBLIC_KEY.to_vec())),
+        );
+        assert_eq!(decoded, expected);
+
+        let reencoded = picky_asn1_der::to_vec(&decoded).expect("re-encode key");
+        assert_eq!(reencoded, rfc8410_ed25519_v2_implicit_der());
+    }
+
+    // oracle: spec RFC 5958 §2
+    // oracle: spec RFC 8410 §10.3
+    #[test]
+    fn attributes_without_public_key_decodes_none() {
+        let rfc8410_v2 = general_purpose::STANDARD
+            .decode(RFC8410_ED25519_V2_WITH_ATTRS_B64)
+            .expect("invalid base64");
+
+        // Strip the trailing 35-byte [1] publicKey (offset 81..116) and adjust outer SEQUENCE length (114 - 35 = 79 = 0x4f).
+        let mut without_pub = rfc8410_v2[..81].to_vec();
+        without_pub[1] = 0x4f;
+
+        let decoded: PrivateKeyInfo = picky_asn1_der::from_bytes(&without_pub).expect("key with attributes only");
+        assert_eq!(decoded.version, PRIVATE_KEY_INFO_VERSION_2);
+        assert_eq!(decoded.public_key, None);
     }
 }
