@@ -1802,4 +1802,46 @@ mod tests {
         picky_asn1_der::from_bytes::<PrivateKeyInfo>(&der)
             .expect_err("truncated RSAPrivateKey SEQUENCE inside privateKey OCTET STRING must be rejected");
     }
+
+    #[test]
+    fn rejects_truncated_rsa_algorithm_identifier_parameters() {
+        // oracle: spec ITU-T X.690 §8.1.3
+        let mut rsa_key = vec![
+            0x30, 0x1b, // SEQUENCE (27 bytes: nine 3-byte INTEGERs)
+            0x02, 0x01, 0x00, // version = two-prime(0)
+        ];
+        for _ in 0..8 {
+            rsa_key.extend_from_slice(&[0x02, 0x01, 0x01]);
+        }
+
+        let mut body = vec![
+            0x02,
+            0x01,
+            PRIVATE_KEY_INFO_VERSION_1,
+            0x30,
+            0x0d,
+            0x06,
+            0x09,
+            0x2a,
+            0x86,
+            0x48,
+            0x86,
+            0xf7,
+            0x0d,
+            0x01,
+            0x01,
+            0x01,
+            0x05,
+            0x01, // truncated NULL parameter declaring 1 content byte with none present
+            0x04,
+            rsa_key.len() as u8,
+        ];
+        body.extend_from_slice(&rsa_key);
+
+        let mut der = vec![0x30, body.len() as u8];
+        der.extend_from_slice(&body);
+
+        picky_asn1_der::from_bytes::<PrivateKeyInfo>(&der)
+            .expect_err("truncated NULL parameter in RSA AlgorithmIdentifier must be rejected");
+    }
 }

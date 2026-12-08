@@ -1,7 +1,7 @@
 use crate::Asn1DerError;
 use std::io::{self, Read, Write};
 use std::mem::size_of;
-use zeroize::Zeroize;
+use zeroize::{Zeroize, Zeroizing};
 
 /// The byte size of an `usize`
 const USIZE_LEN: usize = size_of::<usize>();
@@ -147,14 +147,16 @@ impl Length {
             n @ 128..=255 => {
                 // Deserialize the amount of length bytes
                 let len = n as usize & 127;
-                if len > USIZE_LEN {
+                if USIZE_LEN < len {
                     return Err(Asn1DerError::UnsupportedValue);
                 }
 
                 // Deserialize value
-                let mut num = [0; USIZE_LEN];
+                let mut num = Zeroizing::new([0u8; USIZE_LEN]);
                 reader.read_exact(&mut num[USIZE_LEN - len..])?;
-                usize::from_be_bytes(num)
+                num[USIZE_LEN - len..]
+                    .iter()
+                    .fold(0usize, |acc, &byte| (acc << 8) | usize::from(byte))
             }
             n => n as usize,
         })

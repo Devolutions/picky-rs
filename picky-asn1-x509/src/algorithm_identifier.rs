@@ -378,11 +378,9 @@ impl<'de> de::Deserialize<'de> for AlgorithmIdentifier {
                     | oids::ID_RSASSA_PKCS1_V1_5_WITH_SHA3_256
                     | oids::ID_RSASSA_PKCS1_V1_5_WITH_SHA3_384
                     | oids::ID_RSASSA_PKCS1_V1_5_WITH_SHA3_512 => {
-                        // Try to deserialize next element in sequence.
-                        // Error is ignored because some implementations just leave no parameter at all for
-                        // RSA encryption (ie: rsa-export-0.1.1 crate) but we still want to be able
-                        // to parse their output.
-                        let _ = seq.next_element::<()>();
+                        // Absent parameters are accepted because some implementations leave no parameter at all for
+                        // RSA encryption (ie: rsa-export-0.1.1 crate), while a present parameter must decode as NULL.
+                        let _ = seq.next_element::<()>()?;
                         AlgorithmIdentifierParameters::Null
                     }
                     oids::RSASSA_PSS => AlgorithmIdentifierParameters::RsassaPss(seq_next_element!(
@@ -1322,6 +1320,16 @@ mod tests {
             AlgorithmIdentifier::new_rsa_encryption(),
             concat!("deserialized ", stringify!($item), " doesn't match")
         );
+    }
+
+    #[test]
+    fn rsa_encryption_rejects_truncated_null_params() {
+        // oracle: spec ITU-T X.690 §8.1.3
+        let encoded = [
+            0x30, 0x0D, 0x06, 0x09, 0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x01, 0x01, 0x05, 0x01,
+        ];
+        picky_asn1_der::from_bytes::<AlgorithmIdentifier>(&encoded)
+            .expect_err("truncated NULL parameter in RSA AlgorithmIdentifier must be rejected");
     }
 
     #[test]
