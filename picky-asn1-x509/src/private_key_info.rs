@@ -12,6 +12,7 @@ use zeroize::Zeroize;
 use oid::ObjectIdentifier;
 use picky_asn1::Asn1Type;
 use picky_asn1::bit_string::BitString;
+use picky_asn1_der::Asn1RawDer;
 use std::fmt;
 
 /// When `PrivateKeyInfo` have this version specified, it should not have `public_key` field set.
@@ -241,8 +242,10 @@ impl<'de> de::Deserialize<'de> for PrivateKeyInfo {
                     ));
                 }
 
+                // Decode the outer AlgorithmIdentifier TLV first so unread bytes inside its SEQUENCE cannot spill into privateKey or outer fields.
+                let raw_algorithm: Asn1RawDer = seq_next_element!(seq, PrivateKeyInfo, "private key algorithm");
                 let private_key_algorithm: AlgorithmIdentifier =
-                    seq_next_element!(seq, PrivateKeyInfo, "private key algorithm");
+                    deserialize_exact_der(&raw_algorithm.0, Tag::SEQUENCE, "expected AlgorithmIdentifier SEQUENCE")?;
 
                 enum PrivateKeyKind {
                     Rsa,
@@ -385,29 +388,58 @@ impl<'de> de::Deserialize<'de> for PrivateKeyInfo {
     }
 }
 
-/// Deserializes a single DER value from `bytes`, verifying both its outer tag and that no trailing bytes remain.
+/// Deserializes a single DER value spanning all of `bytes`, verifying its outer tag, declared TLV length, and complete consumption.
 fn deserialize_exact_der<T, E>(bytes: &[u8], expected_tag: Tag, unexpected_tag_msg: &str) -> Result<T, E>
 where
     T: for<'de> de::Deserialize<'de>,
     E: de::Error,
 {
-    let mut inner = picky_asn1_der::Deserializer::new_from_bytes(bytes);
-    let tag = <TagPeeker as de::Deserialize>::deserialize(&mut inner).map_err(de::Error::custom)?;
-    if tag.next_tag != expected_tag {
+    let Some(&first_byte) = bytes.first() else {
+        return Err(de::Error::custom(picky_asn1_der::Asn1DerError::TruncatedData));
+    };
+    if Tag::from(first_byte) != expected_tag {
         return Err(de::Error::invalid_value(
             de::Unexpected::Other(unexpected_tag_msg),
-            &"a valid nested privateKey DER value",
+            &"a valid nested DER value",
         ));
     }
+    if bytes.get(1) == Some(&0x80) {
+        return Err(de::Error::custom(picky_asn1_der::Asn1DerError::InvalidData));
+    }
 
+    let mut header_cursor = std::io::Cursor::new(&bytes[1..]);
+    let content_len = picky_asn1_der::Length::deserialized(&mut header_cursor).map_err(de::Error::custom)?;
+    let len_bytes = usize::try_from(header_cursor.position())
+        .map_err(|_| de::Error::custom(picky_asn1_der::Asn1DerError::UnsupportedValue))?;
+    let header_len = len_bytes
+        .checked_add(1)
+        .ok_or_else(|| de::Error::custom(picky_asn1_der::Asn1DerError::TruncatedData))?;
+    let total_len = header_len
+        .checked_add(content_len)
+        .ok_or_else(|| de::Error::custom(picky_asn1_der::Asn1DerError::TruncatedData))?;
+    match total_len.cmp(&bytes.len()) {
+        std::cmp::Ordering::Greater => {
+            return Err(de::Error::custom(picky_asn1_der::Asn1DerError::TruncatedData));
+        }
+        std::cmp::Ordering::Less => {
+            return Err(serde_invalid_value!(
+                PrivateKeyInfo,
+                "trailing bytes inside DER field",
+                "a single DER value filling the field"
+            ));
+        }
+        std::cmp::Ordering::Equal => {}
+    }
+
+    let mut inner = picky_asn1_der::Deserializer::new_from_bytes(bytes);
     let value = T::deserialize(&mut inner).map_err(de::Error::custom)?;
 
     match <TagPeeker as de::Deserialize>::deserialize(&mut inner) {
         Err(picky_asn1_der::Asn1DerError::TruncatedData) => Ok(value),
         Ok(_) => Err(serde_invalid_value!(
             PrivateKeyInfo,
-            "trailing bytes inside privateKey OCTET STRING",
-            "a single DER value filling the privateKey OCTET STRING"
+            "trailing bytes inside DER field",
+            "a single DER value filling the field"
         )),
         Err(err) => Err(de::Error::custom(err)),
     }
@@ -1696,5 +1728,69 @@ mod tests {
 
         picky_asn1_der::from_bytes::<PrivateKeyInfo>(&der)
             .expect_err("non-OCTET STRING inner CurvePrivateKey must be rejected");
+    }
+
+    #[test]
+    fn rejects_trailing_bytes_inside_ed_algorithm_identifier() {
+        // oracle: mutant incomplete AlgorithmIdentifier consumption lets trailing `04 22 ... a0 47` skip real privateKey and [1] publicKey
+        let mut alg_body = vec![0x06, 0x03, 0x2b, 0x65, 0x70, 0x04, 0x22, 0x04, 0x20];
+        alg_body.extend_from_slice(&[0x33; 32]);
+        // Smuggled [0] attributes header whose length covers the real 36-byte privateKey and 35-byte [1] publicKey below.
+        alg_body.extend_from_slice(&[0xa0, 0x47]);
+
+        let mut body = vec![0x02, 0x01, PRIVATE_KEY_INFO_VERSION_2, 0x30, alg_body.len() as u8];
+        body.extend_from_slice(&alg_body);
+        body.extend_from_slice(&[0x04, 0x22, 0x04, 0x20]);
+        body.extend_from_slice(&[0x11; 32]);
+        body.extend_from_slice(&[0x81, 0x21, 0x00]);
+        body.extend_from_slice(&[0x22; 32]);
+
+        let mut der = vec![0x30, body.len() as u8];
+        der.extend_from_slice(&body);
+
+        picky_asn1_der::from_bytes::<PrivateKeyInfo>(&der)
+            .expect_err("trailing bytes inside Ed AlgorithmIdentifier must be rejected");
+    }
+
+    #[test]
+    fn rejects_truncated_rsa_private_key_sequence_inside_octet_string() {
+        // oracle: spec X.690 §8.1.3
+        let mut truncated_rsa = vec![
+            0x30, 0x1c, // declares 28 bytes, but only 27 bytes (nine 3-byte INTEGERs) follow
+            0x02, 0x01, 0x00, // version = two-prime(0)
+        ];
+        for _ in 0..8 {
+            truncated_rsa.extend_from_slice(&[0x02, 0x01, 0x01]);
+        }
+
+        let mut body = vec![
+            0x02,
+            0x01,
+            PRIVATE_KEY_INFO_VERSION_1,
+            0x30,
+            0x0d,
+            0x06,
+            0x09,
+            0x2a,
+            0x86,
+            0x48,
+            0x86,
+            0xf7,
+            0x0d,
+            0x01,
+            0x01,
+            0x01,
+            0x05,
+            0x00, // AlgorithmIdentifier: rsaEncryption + NULL
+            0x04,
+            truncated_rsa.len() as u8,
+        ];
+        body.extend_from_slice(&truncated_rsa);
+
+        let mut der = vec![0x30, body.len() as u8];
+        der.extend_from_slice(&body);
+
+        picky_asn1_der::from_bytes::<PrivateKeyInfo>(&der)
+            .expect_err("truncated RSAPrivateKey SEQUENCE inside privateKey OCTET STRING must be rejected");
     }
 }

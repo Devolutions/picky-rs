@@ -138,8 +138,11 @@ impl<'de> Deserializer<'de> {
                         return Err(Asn1DerError::TruncatedData);
                     }
                     let slice = peeked.as_slice();
-                    let msg_len = Length::deserialized(&mut Cursor::new(&slice[1..]))?;
-                    let header_len = Length::encoded_len(msg_len) + 1;
+                    let mut len_cursor = Cursor::new(&slice[1..]);
+                    let msg_len = Length::deserialized(&mut len_cursor)?;
+                    let len_bytes =
+                        usize::try_from(len_cursor.position()).map_err(|_| Asn1DerError::UnsupportedValue)?;
+                    let header_len = len_bytes.checked_add(1).ok_or(Asn1DerError::TruncatedData)?;
                     let total_len = header_len.checked_add(msg_len).ok_or(Asn1DerError::TruncatedData)?;
                     (Tag::from(slice[0]), total_len)
                 } else {
