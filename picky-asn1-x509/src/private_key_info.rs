@@ -287,8 +287,23 @@ impl<'de> de::Deserialize<'de> for PrivateKeyInfo {
 
                         Some(public_key.0)
                     }
-                    _ => None,
+                    Some(_) => {
+                        return Err(serde_invalid_value!(
+                            PrivateKeyInfo,
+                            "unexpected field in PrivateKeyInfo",
+                            "an optional [0] attributes or [1] publicKey field"
+                        ));
+                    }
+                    None => None,
                 };
+
+                if public_key.is_some() && seq.next_element::<TagPeeker>()?.is_some() {
+                    return Err(serde_invalid_value!(
+                        PrivateKeyInfo,
+                        "unexpected trailing field in PrivateKeyInfo",
+                        "end of PrivateKeyInfo sequence"
+                    ));
+                }
 
                 let public_key = match public_key {
                     Some(public_key) => {
@@ -1102,5 +1117,36 @@ mod tests {
     #[test]
     fn rejects_explicit_nonzero_padding_bits() {
         assert_invalid_public_key_bit_string(&[0xa1, 0x04, 0x03, 0x02, 0x01, 0x01]);
+    }
+
+    // oracle: spec RFC 5958 §2
+    #[test]
+    fn rejects_unrecognized_field_before_public_key() {
+        let mut suffix = vec![0x82, 0x00, 0x81, 0x21, 0x00];
+        suffix.extend_from_slice(&RFC8410_ED25519_PUBLIC_KEY);
+        let der = ed25519_key_der(PRIVATE_KEY_INFO_VERSION_2, &suffix);
+
+        let err = picky_asn1_der::from_bytes::<PrivateKeyInfo>(&der)
+            .expect_err("unrecognized field before publicKey must be rejected");
+        assert!(
+            err.to_string().contains("unexpected field in PrivateKeyInfo"),
+            "unexpected error: {err}"
+        );
+    }
+
+    // oracle: spec RFC 5958 §2
+    #[test]
+    fn rejects_trailing_field_after_public_key() {
+        let mut suffix = vec![0x81, 0x21, 0x00];
+        suffix.extend_from_slice(&RFC8410_ED25519_PUBLIC_KEY);
+        suffix.extend_from_slice(&[0x82, 0x00]);
+        let der = ed25519_key_der(PRIVATE_KEY_INFO_VERSION_2, &suffix);
+
+        let err = picky_asn1_der::from_bytes::<PrivateKeyInfo>(&der)
+            .expect_err("trailing field after publicKey must be rejected");
+        assert!(
+            err.to_string().contains("unexpected trailing field in PrivateKeyInfo"),
+            "unexpected error: {err}"
+        );
     }
 }
