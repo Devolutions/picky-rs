@@ -378,9 +378,16 @@ impl<'de> de::Deserialize<'de> for AlgorithmIdentifier {
                     | oids::ID_RSASSA_PKCS1_V1_5_WITH_SHA3_256
                     | oids::ID_RSASSA_PKCS1_V1_5_WITH_SHA3_384
                     | oids::ID_RSASSA_PKCS1_V1_5_WITH_SHA3_512 => {
-                        // Absent parameters are accepted because some implementations leave no parameter at all for
-                        // RSA encryption (ie: rsa-export-0.1.1 crate), while a present parameter must decode as NULL.
-                        let _ = seq.next_element::<()>()?;
+                        // Some implementations omit RSA algorithm parameters (e.g. rsa-export 0.1.1).
+                        // When present, the parameter must be a DER NULL (`05 00`).
+                        if let Some(params) = seq.next_element::<Asn1RawDer>()? {
+                            if params.0.as_slice() != [Tag::NULL.inner(), 0x00] {
+                                return Err(de::Error::invalid_value(
+                                    de::Unexpected::Bytes(&params.0),
+                                    &"DER NULL parameter",
+                                ));
+                            }
+                        }
                         AlgorithmIdentifierParameters::Null
                     }
                     oids::RSASSA_PSS => AlgorithmIdentifierParameters::RsassaPss(seq_next_element!(
@@ -1323,13 +1330,35 @@ mod tests {
     }
 
     #[test]
-    fn rsa_encryption_rejects_truncated_null_params() {
-        // oracle: spec ITU-T X.690 §8.1.3
-        let encoded = [
-            0x30, 0x0D, 0x06, 0x09, 0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x01, 0x01, 0x05, 0x01,
+    fn rsa_encryption_rejects_malformed_params() {
+        // oracle: spec RFC 3279 §2.3.1, ITU-T X.690 §8.1.3
+        let cases: &[(&str, &[u8])] = &[
+            ("truncated NULL", &[0x05, 0x01]),
+            ("context-specific tag", &[0x80, 0x00]),
+            ("indefinite-length NULL", &[0x05, 0x80]),
+            ("non-minimal length NULL", &[0x05, 0x81, 0x00]),
         ];
-        picky_asn1_der::from_bytes::<AlgorithmIdentifier>(&encoded)
-            .expect_err("truncated NULL parameter in RSA AlgorithmIdentifier must be rejected");
+
+        for (case_name, params) in cases {
+            let mut encoded = vec![
+                0x30,
+                u8::try_from(11 + params.len()).expect("test parameter length fits in one byte"),
+                0x06,
+                0x09,
+                0x2A,
+                0x86,
+                0x48,
+                0x86,
+                0xF7,
+                0x0D,
+                0x01,
+                0x01,
+                0x01,
+            ];
+            encoded.extend_from_slice(params);
+            picky_asn1_der::from_bytes::<AlgorithmIdentifier>(&encoded)
+                .expect_err(&format!("malformed RSA parameter ({case_name}) must be rejected"));
+        }
     }
 
     #[test]

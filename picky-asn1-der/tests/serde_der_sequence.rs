@@ -347,3 +347,21 @@ fn raw_der_does_not_read_past_tlv_from_reader() {
         "raw DER read must stop at the TLV boundary without reading subsequent bytes from the reader"
     );
 }
+
+#[test]
+fn wrapped_raw_der_does_not_read_past_tlv_from_reader() {
+    let mut cursor = std::io::Cursor::new([0xA0u8, 0x02, 0x30, 0x00, 0x02, 0x01, 0x2A]);
+
+    // oracle: spec ITU-T X.690 §8.1.3
+    let wrapped: picky_asn1::wrapper::ExplicitContextTag0<picky_asn1_der::Asn1RawDer> =
+        picky_asn1_der::from_reader(&mut cursor).expect("explicitly wrapped empty SEQUENCE raw DER");
+    assert_eq!(wrapped.0.0, vec![0x30, 0x00]);
+    // oracle: mutant wrapped raw DER read stops at the TLV boundary without consuming the following message
+    assert_eq!(
+        cursor.position(),
+        4,
+        "wrapped raw DER read must stop at the TLV boundary without reading subsequent bytes from the reader"
+    );
+    let next_value: u8 = picky_asn1_der::from_reader(&mut cursor).expect("following INTEGER on reader");
+    assert_eq!(next_value, 42);
+}

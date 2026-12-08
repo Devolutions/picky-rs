@@ -184,11 +184,11 @@ impl<'de> Deserializer<'de> {
 
     /// Reads the next DER object into `self.buf` and returns the tag.
     fn h_next_object(&mut self) -> Result<Tag> {
+        let raw_der = std::mem::take(&mut self.raw_der);
         let (tag, len) = match self.h_decapsulate()? {
             Some((tag, len)) if tag.is_primitive() && !tag.is_universal() => (tag, len),
             _ => {
-                if self.raw_der {
-                    self.raw_der = false;
+                if raw_der {
                     return self.h_read_raw_der_object();
                 } else {
                     self.h_next_tag_len()?
@@ -597,20 +597,22 @@ impl<'de> serde::de::Deserializer<'de> for &mut Deserializer<'de> {
 
     fn deserialize_byte_buf<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value> {
         debug_log!("deserialize_byte_buf");
-        match self.h_peek_object()? {
-            Tag::OCTET_STRING => {}
-            Tag::BIT_STRING => {}
-            Tag::INTEGER => {}
-            Tag::UTF8_STRING => {}
-            Tag::BMP_STRING => {}
-            Tag::PRINTABLE_STRING => {}
-            Tag::NUMERIC_STRING => {}
-            Tag::IA5_STRING => {}
-            Tag::GENERAL_STRING => {}
-            tag if (tag.is_primitive() && !tag.is_universal()) || self.raw_der => {}
-            _tag => {
-                debug_log!("deserialize_byte_buf: INVALID (found {})", _tag);
-                return Err(Asn1DerError::InvalidData);
+        if !self.raw_der {
+            match self.h_peek_object()? {
+                Tag::OCTET_STRING => {}
+                Tag::BIT_STRING => {}
+                Tag::INTEGER => {}
+                Tag::UTF8_STRING => {}
+                Tag::BMP_STRING => {}
+                Tag::PRINTABLE_STRING => {}
+                Tag::NUMERIC_STRING => {}
+                Tag::IA5_STRING => {}
+                Tag::GENERAL_STRING => {}
+                tag if tag.is_primitive() && !tag.is_universal() => {}
+                _tag => {
+                    debug_log!("deserialize_byte_buf: INVALID (found {})", _tag);
+                    return Err(Asn1DerError::InvalidData);
+                }
             }
         }
         self.h_next_object()?;

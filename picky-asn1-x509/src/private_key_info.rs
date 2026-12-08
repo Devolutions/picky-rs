@@ -673,6 +673,140 @@ impl<'de> de::Deserialize<'de> for RsaPrivateKey {
             Ignore,
         }
 
+        struct PartialRsaPrivateKey {
+            version: Option<IntegerAsn1>,
+            modulus: Option<IntegerAsn1>,
+            public_exponent: Option<IntegerAsn1>,
+            private_exponent: Option<IntegerAsn1>,
+            prime_1: Option<IntegerAsn1>,
+            prime_2: Option<IntegerAsn1>,
+            exponent_1: Option<IntegerAsn1>,
+            exponent_2: Option<IntegerAsn1>,
+            coefficient: Option<IntegerAsn1>,
+        }
+
+        #[cfg(feature = "zeroize")]
+        impl Drop for PartialRsaPrivateKey {
+            fn drop(&mut self) {
+                // UNTESTED: wipe any already-decoded secret fields if deserialization fails before constructing `RsaPrivateKey`.
+                // No test can observe freed heap memory after drop; keep every field wiped by `RsaPrivateKey::drop` listed here.
+                for value in [
+                    &mut self.modulus,
+                    &mut self.private_exponent,
+                    &mut self.prime_1,
+                    &mut self.prime_2,
+                    &mut self.exponent_1,
+                    &mut self.exponent_2,
+                    &mut self.coefficient,
+                ]
+                .into_iter()
+                .flatten()
+                {
+                    value.zeroize();
+                }
+            }
+        }
+
+        impl PartialRsaPrivateKey {
+            const fn empty() -> Self {
+                Self {
+                    version: None,
+                    modulus: None,
+                    public_exponent: None,
+                    private_exponent: None,
+                    prime_1: None,
+                    prime_2: None,
+                    exponent_1: None,
+                    exponent_2: None,
+                    coefficient: None,
+                }
+            }
+
+            fn finish<E: de::Error>(mut self) -> Result<RsaPrivateKey, E> {
+                if self.version.is_none() {
+                    return Err(de::Error::missing_field("version"));
+                }
+                if self.modulus.is_none() {
+                    return Err(de::Error::missing_field("modulus"));
+                }
+                if self.public_exponent.is_none() {
+                    return Err(de::Error::missing_field("public_exponent"));
+                }
+                if self.private_exponent.is_none() {
+                    return Err(de::Error::missing_field("private_exponent"));
+                }
+                if self.prime_1.is_none() {
+                    return Err(de::Error::missing_field("prime_1"));
+                }
+                if self.prime_2.is_none() {
+                    return Err(de::Error::missing_field("prime_2"));
+                }
+
+                #[cfg(feature = "legacy")]
+                if let (Some(private_exponent), Some(prime_1), Some(prime_2), None, None, None) = (
+                    self.private_exponent.as_ref(),
+                    self.prime_1.as_ref(),
+                    self.prime_2.as_ref(),
+                    self.exponent_1.as_ref(),
+                    self.exponent_2.as_ref(),
+                    self.coefficient.as_ref(),
+                ) {
+                    let (exponent_1, exponent_2, coefficient) =
+                        derive_legacy_rsa_crt_params(private_exponent, prime_1, prime_2)?;
+                    self.exponent_1 = Some(exponent_1);
+                    self.exponent_2 = Some(exponent_2);
+                    self.coefficient = Some(coefficient);
+                }
+
+                if self.exponent_1.is_none() {
+                    return Err(de::Error::missing_field("exponent_1"));
+                }
+                if self.exponent_2.is_none() {
+                    return Err(de::Error::missing_field("exponent_2"));
+                }
+                if self.coefficient.is_none() {
+                    return Err(de::Error::missing_field("coefficient"));
+                }
+
+                // Every field was verified present above, so transferring ownership cannot fail mid-move.
+                if let (
+                    Some(version),
+                    Some(modulus),
+                    Some(public_exponent),
+                    Some(private_exponent),
+                    Some(prime_1),
+                    Some(prime_2),
+                    Some(exponent_1),
+                    Some(exponent_2),
+                    Some(coefficient),
+                ) = (
+                    self.version.take(),
+                    self.modulus.take(),
+                    self.public_exponent.take(),
+                    self.private_exponent.take(),
+                    self.prime_1.take(),
+                    self.prime_2.take(),
+                    self.exponent_1.take(),
+                    self.exponent_2.take(),
+                    self.coefficient.take(),
+                ) {
+                    Ok(RsaPrivateKey {
+                        version,
+                        modulus,
+                        public_exponent,
+                        private_exponent,
+                        prime_1,
+                        prime_2,
+                        exponent_1,
+                        exponent_2,
+                        coefficient,
+                    })
+                } else {
+                    unreachable!("all nine fields were verified present before taking them")
+                }
+            }
+        }
+
         struct Visitor;
 
         impl<'de> de::Visitor<'de> for Visitor {
@@ -693,45 +827,33 @@ impl<'de> de::Deserialize<'de> for RsaPrivateKey {
             where
                 V: de::SeqAccess<'de>,
             {
-                let version: IntegerAsn1 = seq.next_element()?.ok_or_else(|| de::Error::invalid_length(0, &self))?;
-                let modulus: IntegerAsn1 = seq.next_element()?.ok_or_else(|| de::Error::invalid_length(1, &self))?;
-                let public_exponent: IntegerAsn1 =
-                    seq.next_element()?.ok_or_else(|| de::Error::invalid_length(2, &self))?;
-                let private_exponent: IntegerAsn1 =
-                    seq.next_element()?.ok_or_else(|| de::Error::invalid_length(3, &self))?;
-                let prime_1: IntegerAsn1 = seq.next_element()?.ok_or_else(|| de::Error::invalid_length(4, &self))?;
-                let prime_2: IntegerAsn1 = seq.next_element()?.ok_or_else(|| de::Error::invalid_length(5, &self))?;
+                let mut partial = PartialRsaPrivateKey::empty();
+                partial.version = Some(seq.next_element()?.ok_or_else(|| de::Error::invalid_length(0, &self))?);
+                partial.modulus = Some(seq.next_element()?.ok_or_else(|| de::Error::invalid_length(1, &self))?);
+                partial.public_exponent = Some(seq.next_element()?.ok_or_else(|| de::Error::invalid_length(2, &self))?);
+                partial.private_exponent =
+                    Some(seq.next_element()?.ok_or_else(|| de::Error::invalid_length(3, &self))?);
+                partial.prime_1 = Some(seq.next_element()?.ok_or_else(|| de::Error::invalid_length(4, &self))?);
+                partial.prime_2 = Some(seq.next_element()?.ok_or_else(|| de::Error::invalid_length(5, &self))?);
 
-                let (exponent_1, exponent_2, coefficient, has_crt_fields) =
-                    if let Some(exponent_1) = seq.next_element()? {
-                        let exponent_2 = seq.next_element()?.ok_or_else(|| de::Error::invalid_length(7, &self))?;
-                        let coefficient = seq.next_element()?.ok_or_else(|| de::Error::invalid_length(8, &self))?;
-                        (exponent_1, exponent_2, coefficient, true)
-                    } else {
-                        #[cfg(feature = "legacy")]
-                        {
-                            let (exponent_1, exponent_2, coefficient) =
-                                derive_legacy_rsa_crt_params(&private_exponent, &prime_1, &prime_2)?;
-                            (exponent_1, exponent_2, coefficient, false)
-                        }
-                        #[cfg(not(feature = "legacy"))]
-                        {
-                            return Err(de::Error::invalid_length(6, &self));
-                        }
-                    };
+                let has_crt_fields = if let Some(exponent_1) = seq.next_element()? {
+                    partial.exponent_1 = Some(exponent_1);
+                    partial.exponent_2 = Some(seq.next_element()?.ok_or_else(|| de::Error::invalid_length(7, &self))?);
+                    partial.coefficient = Some(seq.next_element()?.ok_or_else(|| de::Error::invalid_length(8, &self))?);
+                    true
+                } else {
+                    #[cfg(feature = "legacy")]
+                    {
+                        false
+                    }
+                    #[cfg(not(feature = "legacy"))]
+                    {
+                        return Err(de::Error::invalid_length(6, &self));
+                    }
+                };
 
                 // Construct the key before reading any optional tail so its `Drop` wipes secret fields if the tail fails.
-                let key = RsaPrivateKey {
-                    version,
-                    modulus,
-                    public_exponent,
-                    private_exponent,
-                    prime_1,
-                    prime_2,
-                    exponent_1,
-                    exponent_2,
-                    coefficient,
-                };
+                let key = partial.finish()?;
 
                 // RFC 8017 Appendix A.1.2 allows multi-prime RSA keys (`version == multi(1)`) to carry a trailing `otherPrimeInfos` SEQUENCE.
                 // Consume and discard it here so it does not spill into an enclosing `PrivateKeyInfo` sequence.
@@ -751,71 +873,63 @@ impl<'de> de::Deserialize<'de> for RsaPrivateKey {
             where
                 V: de::MapAccess<'de>,
             {
-                let mut version = None;
-                let mut modulus = None;
-                let mut public_exponent = None;
-                let mut private_exponent = None;
-                let mut prime_1 = None;
-                let mut prime_2 = None;
-                let mut exponent_1 = None;
-                let mut exponent_2 = None;
-                let mut coefficient = None;
+                let mut partial = PartialRsaPrivateKey::empty();
 
                 while let Some(key) = map.next_key()? {
                     match key {
                         Field::Version => {
-                            if version.is_some() {
+                            if partial.version.is_some() {
                                 return Err(de::Error::duplicate_field("version"));
                             }
-                            version = Some(map.next_value()?);
+                            partial.version = Some(map.next_value()?);
                         }
                         Field::Modulus => {
-                            if modulus.is_some() {
+                            if partial.modulus.is_some() {
                                 return Err(de::Error::duplicate_field("modulus"));
                             }
-                            modulus = Some(map.next_value()?);
+                            partial.modulus = Some(map.next_value()?);
                         }
                         Field::PublicExponent => {
-                            if public_exponent.is_some() {
+                            if partial.public_exponent.is_some() {
                                 return Err(de::Error::duplicate_field("public_exponent"));
                             }
-                            public_exponent = Some(map.next_value()?);
+                            partial.public_exponent = Some(map.next_value()?);
                         }
                         Field::PrivateExponent => {
-                            if private_exponent.is_some() {
+                            if partial.private_exponent.is_some() {
                                 return Err(de::Error::duplicate_field("private_exponent"));
                             }
-                            private_exponent = Some(map.next_value()?);
+                            partial.private_exponent = Some(map.next_value()?);
                         }
                         Field::Prime1 => {
-                            if prime_1.is_some() {
+                            if partial.prime_1.is_some() {
                                 return Err(de::Error::duplicate_field("prime_1"));
                             }
-                            prime_1 = Some(map.next_value()?);
+                            partial.prime_1 = Some(map.next_value()?);
                         }
                         Field::Prime2 => {
-                            if prime_2.is_some() {
+                            if partial.prime_2.is_some() {
                                 return Err(de::Error::duplicate_field("prime_2"));
                             }
-                            prime_2 = Some(map.next_value()?);
+                            partial.prime_2 = Some(map.next_value()?);
                         }
                         Field::Exponent1 => {
-                            if exponent_1.is_some() {
+                            if partial.exponent_1.is_some() {
                                 return Err(de::Error::duplicate_field("exponent_1"));
                             }
-                            exponent_1 = Some(map.next_value()?);
+                            partial.exponent_1 = Some(map.next_value()?);
                         }
                         Field::Exponent2 => {
-                            if exponent_2.is_some() {
+                            if partial.exponent_2.is_some() {
                                 return Err(de::Error::duplicate_field("exponent_2"));
                             }
-                            exponent_2 = Some(map.next_value()?);
+                            partial.exponent_2 = Some(map.next_value()?);
                         }
                         Field::Coefficient => {
-                            if coefficient.is_some() {
+                            if partial.coefficient.is_some() {
                                 return Err(de::Error::duplicate_field("coefficient"));
                             }
-                            coefficient = Some(map.next_value()?);
+                            partial.coefficient = Some(map.next_value()?);
                         }
                         Field::Ignore => {
                             let _ = map.next_value::<de::IgnoredAny>()?;
@@ -823,43 +937,7 @@ impl<'de> de::Deserialize<'de> for RsaPrivateKey {
                     }
                 }
 
-                let version = version.ok_or_else(|| de::Error::missing_field("version"))?;
-                let modulus = modulus.ok_or_else(|| de::Error::missing_field("modulus"))?;
-                let public_exponent = public_exponent.ok_or_else(|| de::Error::missing_field("public_exponent"))?;
-                let private_exponent = private_exponent.ok_or_else(|| de::Error::missing_field("private_exponent"))?;
-                let prime_1 = prime_1.ok_or_else(|| de::Error::missing_field("prime_1"))?;
-                let prime_2 = prime_2.ok_or_else(|| de::Error::missing_field("prime_2"))?;
-
-                #[cfg(feature = "legacy")]
-                let (exponent_1, exponent_2, coefficient) =
-                    if exponent_1.is_none() && exponent_2.is_none() && coefficient.is_none() {
-                        derive_legacy_rsa_crt_params(&private_exponent, &prime_1, &prime_2)?
-                    } else {
-                        (
-                            exponent_1.ok_or_else(|| de::Error::missing_field("exponent_1"))?,
-                            exponent_2.ok_or_else(|| de::Error::missing_field("exponent_2"))?,
-                            coefficient.ok_or_else(|| de::Error::missing_field("coefficient"))?,
-                        )
-                    };
-
-                #[cfg(not(feature = "legacy"))]
-                let (exponent_1, exponent_2, coefficient) = (
-                    exponent_1.ok_or_else(|| de::Error::missing_field("exponent_1"))?,
-                    exponent_2.ok_or_else(|| de::Error::missing_field("exponent_2"))?,
-                    coefficient.ok_or_else(|| de::Error::missing_field("coefficient"))?,
-                );
-
-                Ok(RsaPrivateKey {
-                    version,
-                    modulus,
-                    public_exponent,
-                    private_exponent,
-                    prime_1,
-                    prime_2,
-                    exponent_1,
-                    exponent_2,
-                    coefficient,
-                })
+                partial.finish()
             }
         }
 
