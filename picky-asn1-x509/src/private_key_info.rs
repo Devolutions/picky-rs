@@ -96,13 +96,17 @@ where
     S: ser::Serializer,
 {
     // RFC 5958 §2 and RFC 8410 §7 tag OneAsymmetricKey.publicKey as [1] IMPLICIT (0x81).
+    // `serde::Serializer` has no DER-specific hook, so passing `ImplicitContextTag1` here is required for `picky_asn1_der::to_vec` to emit `0x81` while keeping the public field type unchanged.
+    //
+    // UNTESTED: Non-DER Serde formats (such as JSON or binary formats) observe the derived `PrivateKeyInfo` struct fields and `Option` discriminant rather than a bare sequence, because `picky-asn1-x509` has no non-DER Serde dev-dependency.
+    // Keep `#[derive(Serialize)]` on `PrivateKeyInfo` and serialize `public_key` through `Option` when editing this code.
     public_key
         .as_ref()
         .map(|public_key| ImplicitContextTag1(&public_key.0))
         .serialize(serializer)
 }
 
-/// Validates DER `BIT STRING` contents per [ITU-T X.690][x690] §8.6.2 and §11.2.1.
+/// Validates DER `BIT STRING` contents per [ITU-T X.690][x690] §8.6 ("Encoding of a bitstring value") and §11.2 ("Unused bits").
 ///
 /// [x690]: https://www.itu.int/rec/T-REC-X.690
 fn is_valid_der_bit_string(bytes: &[u8]) -> bool {
@@ -110,14 +114,11 @@ fn is_valid_der_bit_string(bytes: &[u8]) -> bool {
         return false;
     };
 
-    if unused_bits >= 8 {
-        return false;
-    }
-
-    match payload.last() {
-        None => unused_bits == 0,
-        Some(&last) => (last & ((1u8 << unused_bits) - 1)) == 0,
-    }
+    unused_bits < 8
+        && match payload.last() {
+            None => unused_bits == 0,
+            Some(&last) => (last & ((1u8 << unused_bits) - 1)) == 0,
+        }
 }
 
 impl PrivateKeyInfo {
@@ -291,6 +292,13 @@ impl<'de> de::Deserialize<'de> for PrivateKeyInfo {
 
                 let public_key = match public_key {
                     Some(public_key) => {
+                        if version != PRIVATE_KEY_INFO_VERSION_2 {
+                            return Err(serde_invalid_value!(
+                                PrivateKeyInfo,
+                                "public key requires version v2(1)",
+                                "a PrivateKeyInfo with version v2(1)"
+                            ));
+                        }
                         if !is_valid_der_bit_string(public_key.0.as_bytes()) {
                             return Err(serde_invalid_value!(
                                 PrivateKeyInfo,
@@ -906,52 +914,191 @@ mod tests {
         ));
     }
 
-    // oracle: spec ITU-T X.690 §8.6.2
-    // oracle: spec ITU-T X.690 §11.2.1
+    // oracle: spec ITU-T X.690 §8.1.3
     #[test]
-    fn invalid_public_key_bit_string_is_rejected_for_both_tags() {
-        let invalid_cases: [(&str, &[u8]); 8] = [
-            ("implicit empty (missing unused-bits octet)", &[0x81, 0x00]),
-            ("implicit unused bits > 7", &[0x81, 0x02, 0x08, 0x00]),
-            ("implicit non-zero unused bits with empty payload", &[0x81, 0x01, 0x01]),
-            ("implicit non-zero padding bits", &[0x81, 0x02, 0x01, 0x01]),
-            ("explicit empty (missing unused-bits octet)", &[0xa1, 0x02, 0x03, 0x00]),
-            ("explicit unused bits > 7", &[0xa1, 0x04, 0x03, 0x02, 0x08, 0x00]),
-            (
-                "explicit non-zero unused bits with empty payload",
-                &[0xa1, 0x03, 0x03, 0x01, 0x01],
-            ),
-            ("explicit non-zero padding bits", &[0xa1, 0x04, 0x03, 0x02, 0x01, 0x01]),
-        ];
+    fn attributes_respect_configured_max_len_on_complete_input() {
+        // Use a 40-byte [0] attribute payload (larger than the 34-byte privateKey OCTET STRING) so max_len exercises the skipped attribute rather than an earlier field.
+        let attr_payload = [0x05u8; 40];
+        let body_len = 3 /* version */
+            + 7 /* privateKeyAlgorithm */
+            + 36 /* privateKey */
+            + 2 /* [0] tag + length */
+            + attr_payload.len(); /* attributes payload */
+        let mut der = Vec::with_capacity(2 /* SEQUENCE tag + length */ + body_len);
+        der.extend_from_slice(&[
+            0x30,
+            body_len as u8, // SEQUENCE
+            0x02,
+            0x01,
+            0x00, // version: v1(0)
+            0x30,
+            0x05,
+            0x06,
+            0x03,
+            0x2b,
+            0x65,
+            0x70, // privateKeyAlgorithm: id-Ed25519
+            0x04,
+            0x22,
+            0x04,
+            0x20, // privateKey
+        ]);
+        der.extend_from_slice(&RFC8410_ED25519_SEED);
+        der.extend_from_slice(&[0xa0, attr_payload.len() as u8]);
+        der.extend_from_slice(&attr_payload);
 
-        for (name, suffix) in invalid_cases {
-            let body_len = 3 + 7 + 36 + suffix.len();
-            let mut der = Vec::with_capacity(2 + body_len);
-            der.extend_from_slice(&[
-                0x30,
-                body_len as u8, // SEQUENCE
-                0x02,
-                0x01,
-                0x01, // version: v2(1)
-                0x30,
-                0x05,
-                0x06,
-                0x03,
-                0x2b,
-                0x65,
-                0x70, // privateKeyAlgorithm: id-Ed25519
-                0x04,
-                0x22,
-                0x04,
-                0x20, // privateKey
-            ]);
-            der.extend_from_slice(&RFC8410_ED25519_SEED);
-            der.extend_from_slice(suffix);
+        let decoded = picky_asn1_der::from_reader_with_max_len::<PrivateKeyInfo>(&der[..], attr_payload.len())
+            .expect("complete attributes at max_len should succeed");
+        assert_eq!(decoded.public_key, None);
 
-            assert!(
-                picky_asn1_der::from_bytes::<PrivateKeyInfo>(&der).is_err(),
-                "expected invalid BIT STRING case '{name}' to be rejected"
-            );
-        }
+        assert!(matches!(
+            picky_asn1_der::from_reader_with_max_len::<PrivateKeyInfo>(&der[..], attr_payload.len() - 1),
+            Err(picky_asn1_der::Asn1DerError::TruncatedData)
+        ));
+    }
+
+    // oracle: spec ITU-T X.690 §8.1.3
+    #[test]
+    fn overlong_attributes_do_not_consume_next_message_on_stream() {
+        let attr_header = [0xa0u8, 0x82, 0x20, 0x00]; // [0] declaring 8192 bytes
+        let body_len = 3 /* version */
+            + 7 /* privateKeyAlgorithm */
+            + 36 /* privateKey */
+            + attr_header.len(); /* malformed [0] header */
+        let mut stream = Vec::with_capacity(2 /* SEQUENCE tag + length */ + body_len + 8 /* trailing message */);
+        stream.extend_from_slice(&[
+            0x30,
+            body_len as u8, // SEQUENCE
+            0x02,
+            0x01,
+            0x00, // version: v1(0)
+            0x30,
+            0x05,
+            0x06,
+            0x03,
+            0x2b,
+            0x65,
+            0x70, // privateKeyAlgorithm: id-Ed25519
+            0x04,
+            0x22,
+            0x04,
+            0x20, // privateKey
+        ]);
+        stream.extend_from_slice(&RFC8410_ED25519_SEED);
+        stream.extend_from_slice(&attr_header);
+        let key_end = stream.len() as u64;
+        // Trailing bytes representing the next message on the same stream.
+        stream.extend_from_slice(&[0x30, 0x06, 0x02, 0x01, 0x01, 0x02, 0x01, 0x02]);
+
+        let mut cursor = std::io::Cursor::new(&stream);
+        assert!(matches!(
+            picky_asn1_der::from_reader::<PrivateKeyInfo>(&mut cursor),
+            Err(picky_asn1_der::Asn1DerError::TruncatedData)
+        ));
+        assert_eq!(
+            cursor.position(),
+            key_end,
+            "reader must stop at the enclosing SEQUENCE boundary without consuming the next message"
+        );
+    }
+
+    // oracle: spec RFC 5958 §2
+    #[test]
+    fn v1_with_public_key_is_rejected() {
+        let mut der = general_purpose::STANDARD
+            .decode(RFC8410_ED25519_V2_WITH_ATTRS_B64)
+            .expect("invalid base64");
+        // Set version from v2(1) to v1(0) while keeping publicKey present.
+        der[4] = PRIVATE_KEY_INFO_VERSION_1;
+
+        let err = picky_asn1_der::from_bytes::<PrivateKeyInfo>(&der)
+            .expect_err("version v1 with publicKey present must be rejected");
+        assert!(
+            err.to_string().contains("public key requires version v2(1)"),
+            "unexpected error: {err}"
+        );
+    }
+
+    fn assert_invalid_public_key_bit_string(suffix: &[u8]) {
+        let body_len = 3 /* version */
+            + 7 /* privateKeyAlgorithm */
+            + 36 /* privateKey */
+            + suffix.len(); /* publicKey */
+        let mut der = Vec::with_capacity(2 /* SEQUENCE tag + length */ + body_len);
+        der.extend_from_slice(&[
+            0x30,
+            body_len as u8, // SEQUENCE
+            0x02,
+            0x01,
+            0x01, // version: v2(1)
+            0x30,
+            0x05,
+            0x06,
+            0x03,
+            0x2b,
+            0x65,
+            0x70, // privateKeyAlgorithm: id-Ed25519
+            0x04,
+            0x22,
+            0x04,
+            0x20, // privateKey
+        ]);
+        der.extend_from_slice(&RFC8410_ED25519_SEED);
+        der.extend_from_slice(suffix);
+
+        let err = picky_asn1_der::from_bytes::<PrivateKeyInfo>(&der)
+            .expect_err("invalid publicKey BIT STRING must be rejected");
+        assert!(
+            err.to_string().contains("invalid DER BIT STRING for public key"),
+            "unexpected error: {err}"
+        );
+    }
+
+    // oracle: spec ITU-T X.690 §8.6
+    #[test]
+    fn rejects_implicit_empty_bit_string() {
+        assert_invalid_public_key_bit_string(&[0x81, 0x00]);
+    }
+
+    // oracle: spec ITU-T X.690 §8.6
+    #[test]
+    fn rejects_implicit_unused_bits_above_7() {
+        assert_invalid_public_key_bit_string(&[0x81, 0x02, 0x08, 0x00]);
+    }
+
+    // oracle: spec ITU-T X.690 §8.6
+    #[test]
+    fn rejects_implicit_nonzero_unused_bits_with_empty_payload() {
+        assert_invalid_public_key_bit_string(&[0x81, 0x01, 0x01]);
+    }
+
+    // oracle: spec ITU-T X.690 §11.2
+    #[test]
+    fn rejects_implicit_nonzero_padding_bits() {
+        assert_invalid_public_key_bit_string(&[0x81, 0x02, 0x01, 0x01]);
+    }
+
+    // oracle: spec ITU-T X.690 §8.6
+    #[test]
+    fn rejects_explicit_empty_bit_string() {
+        assert_invalid_public_key_bit_string(&[0xa1, 0x02, 0x03, 0x00]);
+    }
+
+    // oracle: spec ITU-T X.690 §8.6
+    #[test]
+    fn rejects_explicit_unused_bits_above_7() {
+        assert_invalid_public_key_bit_string(&[0xa1, 0x04, 0x03, 0x02, 0x08, 0x00]);
+    }
+
+    // oracle: spec ITU-T X.690 §8.6
+    #[test]
+    fn rejects_explicit_nonzero_unused_bits_with_empty_payload() {
+        assert_invalid_public_key_bit_string(&[0xa1, 0x03, 0x03, 0x01, 0x01]);
+    }
+
+    // oracle: spec ITU-T X.690 §11.2
+    #[test]
+    fn rejects_explicit_nonzero_padding_bits() {
+        assert_invalid_public_key_bit_string(&[0xa1, 0x04, 0x03, 0x02, 0x01, 0x01]);
     }
 }
