@@ -17,6 +17,7 @@ use picky_asn1::wrapper::*;
 use serde::Deserialize;
 use serde::de::Visitor;
 use std::io::{Cursor, Read};
+use zeroize::Zeroizing;
 
 const DEFAULT_MAX_LEN: usize = 10240;
 
@@ -729,13 +730,16 @@ impl<'de> serde::de::Deserializer<'de> for &mut Deserializer<'de> {
             return Err(Asn1DerError::TruncatedData);
         }
 
-        let mut discard = [0u8; 256];
+        // UNTESTED: the discard buffer is wrapped in `Zeroizing` so skipped secret key material is wiped on success, error, or unwind.
+        // No test can reliably observe stack memory after drop; keep `Zeroizing::new` around the discard buffer.
+        let mut discard = Zeroizing::new([0u8; 256]);
         let mut remaining = len;
         while remaining != 0 {
             let chunk = remaining.min(discard.len());
             self.reader.read_exact(&mut discard[..chunk])?;
             remaining -= chunk;
         }
+        drop(discard);
 
         visitor.visit_unit()
     }

@@ -336,8 +336,7 @@ impl<'de> de::Deserialize<'de> for PrivateKeyInfo {
     }
 }
 
-/// Deserializes a legacy `[1] EXPLICIT` (`0xA1`) `publicKey` field while enforcing that the
-/// constructed wrapper contains exactly one bounded `BIT STRING`.
+/// Deserializes a legacy `[1] EXPLICIT` (`0xA1`) `publicKey` field while enforcing that the constructed wrapper contains exactly one bounded `BIT STRING`.
 struct ExplicitPublicKey(BitStringAsn1);
 
 impl<'de> de::Deserialize<'de> for ExplicitPublicKey {
@@ -467,11 +466,100 @@ impl Drop for RsaPrivateKey {
     }
 }
 
+#[cfg(feature = "legacy")]
+fn derive_legacy_rsa_crt_params<E: de::Error>(
+    private_exponent: &IntegerAsn1,
+    prime_1: &IntegerAsn1,
+    prime_2: &IntegerAsn1,
+) -> Result<(IntegerAsn1, IntegerAsn1, IntegerAsn1), E> {
+    use crypto_bigint::{BoxedUint, NonZero, Uint};
+    use std::ops::Sub;
+
+    // Convert private key integers into `BoxedUint` to derive omitted CRT parameters.
+    let private_exponent = BoxedUint::from_be_slice_vartime(private_exponent.as_unsigned_bytes_be());
+    let prime_1 = BoxedUint::from_be_slice_vartime(prime_1.as_unsigned_bytes_be());
+    let prime_1 = NonZero::new(prime_1).into_option().ok_or_else(|| {
+        de::Error::invalid_value(
+            de::Unexpected::Other("[RSAPrivateKey] prime 1 is zero"),
+            &"a non zero prime 1",
+        )
+    })?;
+
+    let prime_2 = BoxedUint::from_be_slice_vartime(prime_2.as_unsigned_bytes_be());
+
+    let one = Uint::<1>::from_u8(1);
+    let prime_1_minus_one = NonZero::new(prime_1.as_ref().sub(&one)).into_option().ok_or_else(|| {
+        de::Error::invalid_value(
+            de::Unexpected::Other("[RSAPrivateKey] prime 1 minus one results in zero"),
+            &"a prime 1 larger than 1",
+        )
+    })?;
+    let prime_2_minus_one = NonZero::new((&prime_2).sub(&one)).into_option().ok_or_else(|| {
+        de::Error::invalid_value(
+            de::Unexpected::Other("[RSAPrivateKey] prime 2 minus one results in zero"),
+            &"a prime 2 larger than 1",
+        )
+    })?;
+
+    let exponent_1 = private_exponent.rem(&prime_1_minus_one);
+    let exponent_2 = private_exponent.rem(&prime_2_minus_one);
+
+    let coefficient = prime_2.invert_mod(&prime_1).into_option().ok_or_else(|| {
+        de::Error::invalid_value(
+            de::Unexpected::Other("[RSAPrivateKey] no modular inverse for prime 1"),
+            &"an invertible prime 1 value",
+        )
+    })?;
+
+    let exponent_1 = IntegerAsn1::from_bytes_be_unsigned(exponent_1.to_be_bytes_trimmed_vartime().into_vec());
+    let exponent_2 = IntegerAsn1::from_bytes_be_unsigned(exponent_2.to_be_bytes_trimmed_vartime().into_vec());
+    let coefficient = IntegerAsn1::from_bytes_be_unsigned(coefficient.to_be_bytes_trimmed_vartime().into_vec());
+
+    Ok((exponent_1, exponent_2, coefficient))
+}
+
 impl<'de> de::Deserialize<'de> for RsaPrivateKey {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
         D: de::Deserializer<'de>,
     {
+        const FIELDS: &[&str] = &[
+            "version",
+            "modulus",
+            "public_exponent",
+            "private_exponent",
+            "prime_1",
+            "prime_2",
+            "exponent_1",
+            "exponent_2",
+            "coefficient",
+        ];
+
+        #[derive(serde::Deserialize)]
+        #[serde(field_identifier)]
+        enum Field {
+            #[serde(rename = "version")]
+            Version,
+            #[serde(rename = "modulus")]
+            Modulus,
+            #[serde(rename = "public_exponent")]
+            PublicExponent,
+            #[serde(rename = "private_exponent")]
+            PrivateExponent,
+            #[serde(rename = "prime_1")]
+            Prime1,
+            #[serde(rename = "prime_2")]
+            Prime2,
+            #[serde(rename = "exponent_1")]
+            Exponent1,
+            #[serde(rename = "exponent_2")]
+            Exponent2,
+            #[serde(rename = "coefficient")]
+            Coefficient,
+            #[serde(other)]
+            Ignore,
+        }
+
         struct Visitor;
 
         impl<'de> de::Visitor<'de> for Visitor {
@@ -480,11 +568,11 @@ impl<'de> de::Deserialize<'de> for RsaPrivateKey {
             fn expecting(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
                 #[cfg(feature = "legacy")]
                 {
-                    formatter.write_str("struct RSAPrivateKey with 6 or 9 elements")
+                    formatter.write_str("struct RsaPrivateKey with 6 or 9 elements")
                 }
                 #[cfg(not(feature = "legacy"))]
                 {
-                    formatter.write_str("struct RSAPrivateKey with 9 elements")
+                    formatter.write_str("struct RsaPrivateKey with 9 elements")
                 }
             }
 
@@ -505,9 +593,9 @@ impl<'de> de::Deserialize<'de> for RsaPrivateKey {
                     let exponent_2 = seq.next_element()?.ok_or_else(|| de::Error::invalid_length(7, &self))?;
                     let coefficient = seq.next_element()?.ok_or_else(|| de::Error::invalid_length(8, &self))?;
 
-                    // RFC 8017 Appendix A.1.2: multi-prime RSA keys (`version == multi(1)`) carry
-                    // `otherPrimeInfos` as a trailing SEQUENCE. Consume it here so it does not
-                    // spill into an enclosing `PrivateKeyInfo` sequence.
+                    // RFC 8017 Appendix A.1.2 allows multi-prime RSA keys (`version == multi(1)`) to carry a trailing `otherPrimeInfos` SEQUENCE.
+                    // Consume and discard it here so it does not spill into an enclosing `PrivateKeyInfo` sequence.
+                    // Re-encoding a deserialized multi-prime `RsaPrivateKey` omits `otherPrimeInfos` because `RsaPrivateKey` does not store additional primes.
                     if version.0 == [1] {
                         if let Some(tag) = seq.next_element::<TagPeeker>()? {
                             if tag.next_tag == Tag::SEQUENCE {
@@ -520,56 +608,7 @@ impl<'de> de::Deserialize<'de> for RsaPrivateKey {
                 } else {
                     #[cfg(feature = "legacy")]
                     {
-                        use crypto_bigint::{BoxedUint, NonZero, Uint};
-                        use std::ops::Sub;
-
-                        // conversion to crypto_bigint format BoxedUint
-                        let private_exponent =
-                            BoxedUint::from_be_slice_vartime(private_exponent.as_unsigned_bytes_be());
-                        let prime_1 = BoxedUint::from_be_slice_vartime(prime_1.as_unsigned_bytes_be());
-                        let prime_1 = NonZero::new(prime_1).into_option().ok_or_else(|| {
-                            de::Error::invalid_value(
-                                de::Unexpected::Other("[RSAPrivateKey] prime 1 is zero"),
-                                &"a non zero prime 1",
-                            )
-                        })?;
-
-                        let prime_2 = BoxedUint::from_be_slice_vartime(prime_2.as_unsigned_bytes_be());
-
-                        let one = Uint::<1>::from_u8(1);
-                        let prime_1_minus_one =
-                            NonZero::new(prime_1.as_ref().sub(&one)).into_option().ok_or_else(|| {
-                                de::Error::invalid_value(
-                                    de::Unexpected::Other("[RSAPrivateKey] prime 1 minus one results in zero"),
-                                    &"a prime 1 larger than 1",
-                                )
-                            })?;
-                        let prime_2_minus_one = NonZero::new((&prime_2).sub(&one)).into_option().ok_or_else(|| {
-                            de::Error::invalid_value(
-                                de::Unexpected::Other("[RSAPrivateKey] prime 2 minus one results in zero"),
-                                &"a prime 2 larger than 1",
-                            )
-                        })?;
-
-                        let exponent_1 = private_exponent.rem(&prime_1_minus_one);
-                        let exponent_2 = private_exponent.rem(&prime_2_minus_one);
-
-                        let coefficient = prime_2.invert_mod(&prime_1).into_option().ok_or_else(|| {
-                            de::Error::invalid_value(
-                                de::Unexpected::Other("[RSAPrivateKey] no modular inverse for prime 1"),
-                                &"an invertible prime 1 value",
-                            )
-                        })?;
-
-                        // conversion to IntegerAsn1
-                        let exponent_1 =
-                            IntegerAsn1::from_bytes_be_unsigned(exponent_1.to_be_bytes_trimmed_vartime().into_vec());
-                        let exponent_2 =
-                            IntegerAsn1::from_bytes_be_unsigned(exponent_2.to_be_bytes_trimmed_vartime().into_vec());
-                        let coefficient =
-                            IntegerAsn1::from_bytes_be_unsigned(coefficient.to_be_bytes_trimmed_vartime().into_vec());
-
-                        (exponent_1, exponent_2, coefficient)
+                        derive_legacy_rsa_crt_params(&private_exponent, &prime_1, &prime_2)?
                     }
                     #[cfg(not(feature = "legacy"))]
                     {
@@ -589,9 +628,124 @@ impl<'de> de::Deserialize<'de> for RsaPrivateKey {
                     coefficient,
                 })
             }
+
+            fn visit_map<V>(self, mut map: V) -> Result<Self::Value, V::Error>
+            where
+                V: de::MapAccess<'de>,
+            {
+                let mut version = None;
+                let mut modulus = None;
+                let mut public_exponent = None;
+                let mut private_exponent = None;
+                let mut prime_1 = None;
+                let mut prime_2 = None;
+                let mut exponent_1 = None;
+                let mut exponent_2 = None;
+                let mut coefficient = None;
+
+                while let Some(key) = map.next_key()? {
+                    match key {
+                        Field::Version => {
+                            if version.is_some() {
+                                return Err(de::Error::duplicate_field("version"));
+                            }
+                            version = Some(map.next_value()?);
+                        }
+                        Field::Modulus => {
+                            if modulus.is_some() {
+                                return Err(de::Error::duplicate_field("modulus"));
+                            }
+                            modulus = Some(map.next_value()?);
+                        }
+                        Field::PublicExponent => {
+                            if public_exponent.is_some() {
+                                return Err(de::Error::duplicate_field("public_exponent"));
+                            }
+                            public_exponent = Some(map.next_value()?);
+                        }
+                        Field::PrivateExponent => {
+                            if private_exponent.is_some() {
+                                return Err(de::Error::duplicate_field("private_exponent"));
+                            }
+                            private_exponent = Some(map.next_value()?);
+                        }
+                        Field::Prime1 => {
+                            if prime_1.is_some() {
+                                return Err(de::Error::duplicate_field("prime_1"));
+                            }
+                            prime_1 = Some(map.next_value()?);
+                        }
+                        Field::Prime2 => {
+                            if prime_2.is_some() {
+                                return Err(de::Error::duplicate_field("prime_2"));
+                            }
+                            prime_2 = Some(map.next_value()?);
+                        }
+                        Field::Exponent1 => {
+                            if exponent_1.is_some() {
+                                return Err(de::Error::duplicate_field("exponent_1"));
+                            }
+                            exponent_1 = Some(map.next_value()?);
+                        }
+                        Field::Exponent2 => {
+                            if exponent_2.is_some() {
+                                return Err(de::Error::duplicate_field("exponent_2"));
+                            }
+                            exponent_2 = Some(map.next_value()?);
+                        }
+                        Field::Coefficient => {
+                            if coefficient.is_some() {
+                                return Err(de::Error::duplicate_field("coefficient"));
+                            }
+                            coefficient = Some(map.next_value()?);
+                        }
+                        Field::Ignore => {
+                            let _ = map.next_value::<de::IgnoredAny>()?;
+                        }
+                    }
+                }
+
+                let version = version.ok_or_else(|| de::Error::missing_field("version"))?;
+                let modulus = modulus.ok_or_else(|| de::Error::missing_field("modulus"))?;
+                let public_exponent = public_exponent.ok_or_else(|| de::Error::missing_field("public_exponent"))?;
+                let private_exponent = private_exponent.ok_or_else(|| de::Error::missing_field("private_exponent"))?;
+                let prime_1 = prime_1.ok_or_else(|| de::Error::missing_field("prime_1"))?;
+                let prime_2 = prime_2.ok_or_else(|| de::Error::missing_field("prime_2"))?;
+
+                #[cfg(feature = "legacy")]
+                let (exponent_1, exponent_2, coefficient) =
+                    if exponent_1.is_none() && exponent_2.is_none() && coefficient.is_none() {
+                        derive_legacy_rsa_crt_params(&private_exponent, &prime_1, &prime_2)?
+                    } else {
+                        (
+                            exponent_1.ok_or_else(|| de::Error::missing_field("exponent_1"))?,
+                            exponent_2.ok_or_else(|| de::Error::missing_field("exponent_2"))?,
+                            coefficient.ok_or_else(|| de::Error::missing_field("coefficient"))?,
+                        )
+                    };
+
+                #[cfg(not(feature = "legacy"))]
+                let (exponent_1, exponent_2, coefficient) = (
+                    exponent_1.ok_or_else(|| de::Error::missing_field("exponent_1"))?,
+                    exponent_2.ok_or_else(|| de::Error::missing_field("exponent_2"))?,
+                    coefficient.ok_or_else(|| de::Error::missing_field("coefficient"))?,
+                );
+
+                Ok(RsaPrivateKey {
+                    version,
+                    modulus,
+                    public_exponent,
+                    private_exponent,
+                    prime_1,
+                    prime_2,
+                    exponent_1,
+                    exponent_2,
+                    coefficient,
+                })
+            }
         }
 
-        deserializer.deserialize_seq(Visitor)
+        deserializer.deserialize_struct("RsaPrivateKey", FIELDS, Visitor)
     }
 }
 
@@ -1338,5 +1492,70 @@ mod tests {
             }
             other => panic!("expected RSA private key, got {other:?}"),
         }
+    }
+
+    #[test]
+    fn rsa_private_key_deserializes_from_named_field_map() {
+        // oracle: mutant sequence-only RsaPrivateKey deserializer rejects named-field map formats
+        use serde::Deserialize as _;
+        use serde::de::value::{BytesDeserializer, Error as ValueError, MapDeserializer};
+        use serde::de::{IntoDeserializer, Visitor};
+
+        struct NewtypeBytes(&'static [u8]);
+
+        impl<'de> de::Deserializer<'de> for NewtypeBytes {
+            type Error = ValueError;
+
+            fn deserialize_any<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Self::Error> {
+                BytesDeserializer::new(self.0).deserialize_any(visitor)
+            }
+
+            fn deserialize_newtype_struct<V: Visitor<'de>>(
+                self,
+                _name: &'static str,
+                visitor: V,
+            ) -> Result<V::Value, Self::Error> {
+                visitor.visit_newtype_struct(BytesDeserializer::new(self.0))
+            }
+
+            serde::forward_to_deserialize_any! {
+                bool i8 i16 i32 i64 i128 u8 u16 u32 u64 u128 f32 f64 char str string
+                bytes byte_buf option unit unit_struct seq tuple tuple_struct map
+                struct enum identifier ignored_any
+            }
+        }
+
+        impl<'de> IntoDeserializer<'de, ValueError> for NewtypeBytes {
+            type Deserializer = Self;
+
+            fn into_deserializer(self) -> Self::Deserializer {
+                self
+            }
+        }
+
+        let entries = vec![
+            ("coefficient", NewtypeBytes(&[0x02])),
+            ("unknown_extra_field", NewtypeBytes(&[0xff])),
+            ("exponent_2", NewtypeBytes(&[0x03])),
+            ("exponent_1", NewtypeBytes(&[0x01])),
+            ("prime_2", NewtypeBytes(&[0x05])),
+            ("prime_1", NewtypeBytes(&[0x03])),
+            ("private_exponent", NewtypeBytes(&[0x0b])),
+            ("public_exponent", NewtypeBytes(&[0x03])),
+            ("modulus", NewtypeBytes(&[0x0f])),
+            ("version", NewtypeBytes(&[0x00])),
+        ];
+
+        let rsa = RsaPrivateKey::deserialize(MapDeserializer::new(entries.into_iter()))
+            .expect("RsaPrivateKey must deserialize from named-field map");
+        assert_eq!(rsa.version.0, [0x00]);
+        assert_eq!(rsa.modulus.0, [0x0f]);
+        assert_eq!(rsa.public_exponent.0, [0x03]);
+        assert_eq!(rsa.private_exponent.0, [0x0b]);
+        assert_eq!(rsa.prime_1.0, [0x03]);
+        assert_eq!(rsa.prime_2.0, [0x05]);
+        assert_eq!(rsa.exponent_1.0, [0x01]);
+        assert_eq!(rsa.exponent_2.0, [0x03]);
+        assert_eq!(rsa.coefficient.0, [0x02]);
     }
 }
