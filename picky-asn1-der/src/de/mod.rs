@@ -667,10 +667,20 @@ impl<'de> serde::de::Deserializer<'de> for &mut Deserializer<'de> {
         // Skip tag
         self.reader.read_one()?;
 
-        // Read len and copy payload into `self.buf`
+        // Read len and skip payload without allocating unbounded memory
         let len = Length::deserialized(&mut self.reader)?;
-        self.buf.resize(len, 0);
-        self.reader.read_exact(&mut self.buf)?;
+        if len > self.max_len {
+            debug_log!("TRUNCATED DATA (invalid len: found {}, max is {})", len, self.max_len);
+            return Err(Asn1DerError::TruncatedData);
+        }
+
+        let mut discard = [0u8; 256];
+        let mut remaining = len;
+        while remaining != 0 {
+            let chunk = remaining.min(discard.len());
+            self.reader.read_exact(&mut discard[..chunk])?;
+            remaining -= chunk;
+        }
 
         visitor.visit_unit()
     }

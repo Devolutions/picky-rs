@@ -52,3 +52,28 @@ fn test_err() {
         result => panic!("truncated data => invalid result: {result:?}"),
     }
 }
+
+// oracle: spec ITU-T X.690 §8.1.3
+#[test]
+fn ignored_any_rejects_oversized_truncated_length() {
+    let der = b"\xA0\x84\xFF\xFF\xFF\xFF";
+    match from_bytes::<serde::de::IgnoredAny>(der) {
+        Err(Asn1DerError::TruncatedData) => (),
+        result => panic!("oversized ignored element => invalid result: {result:?}"),
+    }
+}
+
+// oracle: spec ITU-T X.690 §8.1.3
+#[test]
+fn ignored_any_skips_multi_chunk_element_in_sequence() {
+    let mut der = vec![
+        0x30, 0x82, 0x01, 0x33, // SEQUENCE (307 bytes: 304-byte [0] + 3-byte INTEGER)
+        0xA0, 0x82, 0x01, 0x2C, // [0] (300 bytes > 256-byte discard chunk)
+    ];
+    der.extend(std::iter::repeat_n(0xAA, 300));
+    der.extend_from_slice(&[0x02, 0x01, 0x2A]); // INTEGER 42
+
+    let (_ignored, trailing): (serde::de::IgnoredAny, u8) =
+        from_bytes(&der).expect("sequence with multi-chunk ignored element");
+    assert_eq!(trailing, 42);
+}
