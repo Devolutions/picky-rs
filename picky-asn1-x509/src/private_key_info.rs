@@ -74,7 +74,7 @@ pub type EncapsulatedEcSecret = OctetStringAsn1;
 /// [rfc5208]: https://datatracker.ietf.org/doc/html/rfc5208#section-5
 /// [rfc5958]: https://datatracker.ietf.org/doc/html/rfc5958#section-2
 /// [rfc8410]: https://datatracker.ietf.org/doc/html/rfc8410#section-7
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Serialize, Debug, Clone, PartialEq, Eq)]
 pub struct PrivateKeyInfo {
     pub version: u8,
     pub private_key_algorithm: AlgorithmIdentifier,
@@ -84,26 +84,39 @@ pub struct PrivateKeyInfo {
     ///
     /// Keeps the `ExplicitContextTag1` wrapper type for backwards API compatibility.
     /// Serialization emits `[1] IMPLICIT` (`0x81`) per RFC 5958 and RFC 8410, and deserialization accepts both `[1] IMPLICIT` (`0x81`) and legacy `[1] EXPLICIT` (`0xA1`).
+    #[serde(serialize_with = "serialize_implicit_public_key")]
     pub public_key: Option<ExplicitContextTag1<Optional<BitStringAsn1>>>,
 }
 
-impl ser::Serialize for PrivateKeyInfo {
-    fn serialize<S>(&self, serializer: S) -> Result<S::Ok, S::Error>
-    where
-        S: ser::Serializer,
-    {
-        use ser::SerializeSeq;
+fn serialize_implicit_public_key<S>(
+    public_key: &Option<ExplicitContextTag1<Optional<BitStringAsn1>>>,
+    serializer: S,
+) -> Result<S::Ok, S::Error>
+where
+    S: ser::Serializer,
+{
+    // RFC 5958 §2 and RFC 8410 §7 tag OneAsymmetricKey.publicKey as [1] IMPLICIT (0x81).
+    public_key
+        .as_ref()
+        .map(|public_key| ImplicitContextTag1(&public_key.0))
+        .serialize(serializer)
+}
 
-        let len = 3 + usize::from(self.public_key.is_some());
-        let mut seq = serializer.serialize_seq(Some(len))?;
-        seq.serialize_element(&self.version)?;
-        seq.serialize_element(&self.private_key_algorithm)?;
-        seq.serialize_element(&self.private_key)?;
-        if let Some(public_key) = &self.public_key {
-            // RFC 5958 §2 and RFC 8410 §7 tag OneAsymmetricKey.publicKey as [1] IMPLICIT (0x81).
-            seq.serialize_element(&ImplicitContextTag1(&(public_key.0).0))?;
-        }
-        seq.end()
+/// Validates DER `BIT STRING` contents per [ITU-T X.690][x690] §8.6.2 and §11.2.1.
+///
+/// [x690]: https://www.itu.int/rec/T-REC-X.690
+fn is_valid_der_bit_string(bytes: &[u8]) -> bool {
+    let Some((&unused_bits, payload)) = bytes.split_first() else {
+        return false;
+    };
+
+    if unused_bits >= 8 {
+        return false;
+    }
+
+    match payload.last() {
+        None => unused_bits == 0,
+        Some(&last) => (last & ((1u8 << unused_bits) - 1)) == 0,
     }
 }
 
@@ -265,15 +278,29 @@ impl<'de> de::Deserialize<'de> for PrivateKeyInfo {
                         let public_key =
                             seq_next_element!(seq, ImplicitContextTag1<BitStringAsn1>, PrivateKeyInfo, "BitStringAsn1");
 
-                        Some(ExplicitContextTag1(Optional(public_key.0)))
+                        Some(public_key.0)
                     }
                     Some(tag) if tag.next_tag == ExplicitContextTag1::<BitStringAsn1>::TAG => {
                         let public_key =
                             seq_next_element!(seq, ExplicitContextTag1<BitStringAsn1>, PrivateKeyInfo, "BitStringAsn1");
 
-                        Some(ExplicitContextTag1(Optional(public_key.0)))
+                        Some(public_key.0)
                     }
                     _ => None,
+                };
+
+                let public_key = match public_key {
+                    Some(public_key) => {
+                        if !is_valid_der_bit_string(public_key.0.as_bytes()) {
+                            return Err(serde_invalid_value!(
+                                PrivateKeyInfo,
+                                "invalid DER BIT STRING for public key",
+                                "a valid DER BIT STRING"
+                            ));
+                        }
+                        Some(ExplicitContextTag1(Optional(public_key)))
+                    }
+                    None => None,
                 };
 
                 Ok(PrivateKeyInfo {
@@ -847,12 +874,84 @@ mod tests {
             .decode(RFC8410_ED25519_V2_WITH_ATTRS_B64)
             .expect("invalid base64");
 
-        // Strip the trailing 35-byte [1] publicKey (offset 81..116) and adjust outer SEQUENCE length (114 - 35 = 79 = 0x4f).
+        // Strip the trailing 35-byte [1] publicKey (offset 81..116), adjust outer SEQUENCE length (114 - 35 = 79 = 0x4f),
+        // and set version to v1(0) per RFC 5958 §2 when publicKey is absent.
         let mut without_pub = rfc8410_v2[..81].to_vec();
         without_pub[1] = 0x4f;
+        without_pub[4] = PRIVATE_KEY_INFO_VERSION_1;
 
         let decoded: PrivateKeyInfo = picky_asn1_der::from_bytes(&without_pub).expect("key with attributes only");
-        assert_eq!(decoded.version, PRIVATE_KEY_INFO_VERSION_2);
+        assert_eq!(decoded.version, PRIVATE_KEY_INFO_VERSION_1);
         assert_eq!(decoded.public_key, None);
+    }
+
+    // oracle: spec ITU-T X.690 §8.1.3
+    #[test]
+    fn oversized_truncated_attributes_returns_truncated_data() {
+        let mut der = Vec::new();
+        der.extend_from_slice(&[
+            0x30, 0x34, // SEQUENCE (52 bytes)
+            0x02, 0x01, 0x00, // version: v1(0)
+            0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, // privateKeyAlgorithm: id-Ed25519
+            0x04, 0x22, 0x04, 0x20, // privateKey: OCTET STRING wrapping CurvePrivateKey OCTET STRING
+        ]);
+        der.extend_from_slice(&RFC8410_ED25519_SEED);
+        der.extend_from_slice(&[
+            0xa0, 0x84, 0xff, 0xff, 0xff, 0xff, // malformed [0] attributes claiming 4 GiB payload
+        ]);
+
+        assert!(matches!(
+            picky_asn1_der::from_bytes::<PrivateKeyInfo>(&der),
+            Err(picky_asn1_der::Asn1DerError::TruncatedData)
+        ));
+    }
+
+    // oracle: spec ITU-T X.690 §8.6.2
+    // oracle: spec ITU-T X.690 §11.2.1
+    #[test]
+    fn invalid_public_key_bit_string_is_rejected_for_both_tags() {
+        let invalid_cases: [(&str, &[u8]); 8] = [
+            ("implicit empty (missing unused-bits octet)", &[0x81, 0x00]),
+            ("implicit unused bits > 7", &[0x81, 0x02, 0x08, 0x00]),
+            ("implicit non-zero unused bits with empty payload", &[0x81, 0x01, 0x01]),
+            ("implicit non-zero padding bits", &[0x81, 0x02, 0x01, 0x01]),
+            ("explicit empty (missing unused-bits octet)", &[0xa1, 0x02, 0x03, 0x00]),
+            ("explicit unused bits > 7", &[0xa1, 0x04, 0x03, 0x02, 0x08, 0x00]),
+            (
+                "explicit non-zero unused bits with empty payload",
+                &[0xa1, 0x03, 0x03, 0x01, 0x01],
+            ),
+            ("explicit non-zero padding bits", &[0xa1, 0x04, 0x03, 0x02, 0x01, 0x01]),
+        ];
+
+        for (name, suffix) in invalid_cases {
+            let body_len = 3 + 7 + 36 + suffix.len();
+            let mut der = Vec::with_capacity(2 + body_len);
+            der.extend_from_slice(&[
+                0x30,
+                body_len as u8, // SEQUENCE
+                0x02,
+                0x01,
+                0x01, // version: v2(1)
+                0x30,
+                0x05,
+                0x06,
+                0x03,
+                0x2b,
+                0x65,
+                0x70, // privateKeyAlgorithm: id-Ed25519
+                0x04,
+                0x22,
+                0x04,
+                0x20, // privateKey
+            ]);
+            der.extend_from_slice(&RFC8410_ED25519_SEED);
+            der.extend_from_slice(suffix);
+
+            assert!(
+                picky_asn1_der::from_bytes::<PrivateKeyInfo>(&der).is_err(),
+                "expected invalid BIT STRING case '{name}' to be rejected"
+            );
+        }
     }
 }
