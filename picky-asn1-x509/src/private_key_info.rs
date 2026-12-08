@@ -893,20 +893,42 @@ mod tests {
         assert_eq!(decoded.public_key, None);
     }
 
+    fn ed25519_key_der(version: u8, suffix: &[u8]) -> Vec<u8> {
+        let body_len = 3 /* version */
+            + 7 /* privateKeyAlgorithm */
+            + 36 /* privateKey */
+            + suffix.len();
+        let mut der = Vec::with_capacity(2 /* SEQUENCE tag + length */ + body_len);
+        der.extend_from_slice(&[
+            0x30,
+            body_len as u8, // SEQUENCE
+            0x02,
+            0x01,
+            version, // version
+            0x30,
+            0x05,
+            0x06,
+            0x03,
+            0x2b,
+            0x65,
+            0x70, // privateKeyAlgorithm: id-Ed25519
+            0x04,
+            0x22,
+            0x04,
+            0x20, // privateKey: OCTET STRING wrapping CurvePrivateKey OCTET STRING
+        ]);
+        der.extend_from_slice(&RFC8410_ED25519_SEED);
+        der.extend_from_slice(suffix);
+        der
+    }
+
     // oracle: spec ITU-T X.690 §8.1.3
     #[test]
     fn oversized_truncated_attributes_returns_truncated_data() {
-        let mut der = Vec::new();
-        der.extend_from_slice(&[
-            0x30, 0x34, // SEQUENCE (52 bytes)
-            0x02, 0x01, 0x00, // version: v1(0)
-            0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, 0x70, // privateKeyAlgorithm: id-Ed25519
-            0x04, 0x22, 0x04, 0x20, // privateKey: OCTET STRING wrapping CurvePrivateKey OCTET STRING
-        ]);
-        der.extend_from_slice(&RFC8410_ED25519_SEED);
-        der.extend_from_slice(&[
-            0xa0, 0x84, 0xff, 0xff, 0xff, 0xff, // malformed [0] attributes claiming 4 GiB payload
-        ]);
+        let der = ed25519_key_der(
+            PRIVATE_KEY_INFO_VERSION_1,
+            &[0xa0, 0x84, 0xff, 0xff, 0xff, 0xff], // malformed [0] attributes claiming 4 GiB payload
+        );
 
         assert!(matches!(
             picky_asn1_der::from_bytes::<PrivateKeyInfo>(&der),
@@ -919,33 +941,10 @@ mod tests {
     fn attributes_respect_configured_max_len_on_complete_input() {
         // Use a 40-byte [0] attribute payload (larger than the 34-byte privateKey OCTET STRING) so max_len exercises the skipped attribute rather than an earlier field.
         let attr_payload = [0x05u8; 40];
-        let body_len = 3 /* version */
-            + 7 /* privateKeyAlgorithm */
-            + 36 /* privateKey */
-            + 2 /* [0] tag + length */
-            + attr_payload.len(); /* attributes payload */
-        let mut der = Vec::with_capacity(2 /* SEQUENCE tag + length */ + body_len);
-        der.extend_from_slice(&[
-            0x30,
-            body_len as u8, // SEQUENCE
-            0x02,
-            0x01,
-            0x00, // version: v1(0)
-            0x30,
-            0x05,
-            0x06,
-            0x03,
-            0x2b,
-            0x65,
-            0x70, // privateKeyAlgorithm: id-Ed25519
-            0x04,
-            0x22,
-            0x04,
-            0x20, // privateKey
-        ]);
-        der.extend_from_slice(&RFC8410_ED25519_SEED);
-        der.extend_from_slice(&[0xa0, attr_payload.len() as u8]);
-        der.extend_from_slice(&attr_payload);
+        let mut suffix = Vec::with_capacity(2 /* [0] tag + length */ + attr_payload.len());
+        suffix.extend_from_slice(&[0xa0, attr_payload.len() as u8]);
+        suffix.extend_from_slice(&attr_payload);
+        let der = ed25519_key_der(PRIVATE_KEY_INFO_VERSION_1, &suffix);
 
         let decoded = picky_asn1_der::from_reader_with_max_len::<PrivateKeyInfo>(&der[..], attr_payload.len())
             .expect("complete attributes at max_len should succeed");
@@ -959,32 +958,10 @@ mod tests {
 
     #[test]
     fn overlong_attributes_do_not_consume_next_message_on_stream() {
-        let attr_header = [0xa0u8, 0x82, 0x20, 0x00]; // [0] declaring 8192 bytes
-        let body_len = 3 /* version */
-            + 7 /* privateKeyAlgorithm */
-            + 36 /* privateKey */
-            + attr_header.len(); /* malformed [0] header */
-        let mut stream = Vec::with_capacity(2 /* SEQUENCE tag + length */ + body_len + 8 /* trailing message */);
-        stream.extend_from_slice(&[
-            0x30,
-            body_len as u8, // SEQUENCE
-            0x02,
-            0x01,
-            0x00, // version: v1(0)
-            0x30,
-            0x05,
-            0x06,
-            0x03,
-            0x2b,
-            0x65,
-            0x70, // privateKeyAlgorithm: id-Ed25519
-            0x04,
-            0x22,
-            0x04,
-            0x20, // privateKey
-        ]);
-        stream.extend_from_slice(&RFC8410_ED25519_SEED);
-        stream.extend_from_slice(&attr_header);
+        let mut stream = ed25519_key_der(
+            PRIVATE_KEY_INFO_VERSION_1,
+            &[0xa0, 0x82, 0x20, 0x00], // [0] declaring 8192 bytes
+        );
         let key_end = stream.len() as u64;
         // Trailing bytes representing the next message on the same stream.
         stream.extend_from_slice(&[0x30, 0x06, 0x02, 0x01, 0x01, 0x02, 0x01, 0x02]);
@@ -1005,32 +982,10 @@ mod tests {
 
     #[test]
     fn short_implicit_public_key_does_not_consume_next_message_on_stream() {
-        let public_key = [0x81u8, 0x01, 0x00]; // [1] IMPLICIT empty BIT STRING
-        let body_len = 3 /* version */
-            + 7 /* privateKeyAlgorithm */
-            + 36 /* privateKey */
-            + public_key.len(); /* publicKey */
-        let mut stream = Vec::with_capacity(2 /* SEQUENCE tag + length */ + body_len + 8 /* trailing message */);
-        stream.extend_from_slice(&[
-            0x30,
-            body_len as u8, // SEQUENCE
-            0x02,
-            0x01,
-            0x01, // version: v2(1)
-            0x30,
-            0x05,
-            0x06,
-            0x03,
-            0x2b,
-            0x65,
-            0x70, // privateKeyAlgorithm: id-Ed25519
-            0x04,
-            0x22,
-            0x04,
-            0x20, // privateKey
-        ]);
-        stream.extend_from_slice(&RFC8410_ED25519_SEED);
-        stream.extend_from_slice(&public_key);
+        let mut stream = ed25519_key_der(
+            PRIVATE_KEY_INFO_VERSION_2,
+            &[0x81, 0x01, 0x00], // [1] IMPLICIT empty BIT STRING
+        );
         let key_end = stream.len() as u64;
         // Trailing bytes representing the next message on the same stream.
         stream.extend_from_slice(&[0x30, 0x06, 0x02, 0x01, 0x01, 0x02, 0x01, 0x02]);
@@ -1051,32 +1006,10 @@ mod tests {
 
     #[test]
     fn truncated_implicit_public_key_does_not_consume_next_message_on_stream() {
-        let public_key = [0x81u8, 0x20]; // [1] IMPLICIT declaring 32 bytes at the end of the SEQUENCE
-        let body_len = 3 /* version */
-            + 7 /* privateKeyAlgorithm */
-            + 36 /* privateKey */
-            + public_key.len(); /* truncated publicKey header */
-        let mut stream = Vec::with_capacity(2 /* SEQUENCE tag + length */ + body_len + 8 /* trailing message */);
-        stream.extend_from_slice(&[
-            0x30,
-            body_len as u8, // SEQUENCE
-            0x02,
-            0x01,
-            0x01, // version: v2(1)
-            0x30,
-            0x05,
-            0x06,
-            0x03,
-            0x2b,
-            0x65,
-            0x70, // privateKeyAlgorithm: id-Ed25519
-            0x04,
-            0x22,
-            0x04,
-            0x20, // privateKey
-        ]);
-        stream.extend_from_slice(&RFC8410_ED25519_SEED);
-        stream.extend_from_slice(&public_key);
+        let mut stream = ed25519_key_der(
+            PRIVATE_KEY_INFO_VERSION_2,
+            &[0x81, 0x20], // [1] IMPLICIT declaring 32 bytes at the end of the SEQUENCE
+        );
         let key_end = stream.len() as u64;
         // Trailing bytes representing the next message on the same stream.
         stream.extend_from_slice(&[0x30, 0x06, 0x02, 0x01, 0x01, 0x02, 0x01, 0x02]);
@@ -1113,31 +1046,7 @@ mod tests {
     }
 
     fn assert_invalid_public_key_bit_string(suffix: &[u8]) {
-        let body_len = 3 /* version */
-            + 7 /* privateKeyAlgorithm */
-            + 36 /* privateKey */
-            + suffix.len(); /* publicKey */
-        let mut der = Vec::with_capacity(2 /* SEQUENCE tag + length */ + body_len);
-        der.extend_from_slice(&[
-            0x30,
-            body_len as u8, // SEQUENCE
-            0x02,
-            0x01,
-            0x01, // version: v2(1)
-            0x30,
-            0x05,
-            0x06,
-            0x03,
-            0x2b,
-            0x65,
-            0x70, // privateKeyAlgorithm: id-Ed25519
-            0x04,
-            0x22,
-            0x04,
-            0x20, // privateKey
-        ]);
-        der.extend_from_slice(&RFC8410_ED25519_SEED);
-        der.extend_from_slice(suffix);
+        let der = ed25519_key_der(PRIVATE_KEY_INFO_VERSION_2, suffix);
 
         let err = picky_asn1_der::from_bytes::<PrivateKeyInfo>(&der)
             .expect_err("invalid publicKey BIT STRING must be rejected");
