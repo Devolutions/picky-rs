@@ -914,7 +914,7 @@ mod tests {
         ));
     }
 
-    // oracle: spec ITU-T X.690 §8.1.3
+    // oracle: mutant configured max_len enforcement on skipped PrivateKeyInfo attributes
     #[test]
     fn attributes_respect_configured_max_len_on_complete_input() {
         // Use a 40-byte [0] attribute payload (larger than the 34-byte privateKey OCTET STRING) so max_len exercises the skipped attribute rather than an earlier field.
@@ -957,7 +957,6 @@ mod tests {
         ));
     }
 
-    // oracle: spec ITU-T X.690 §8.1.3
     #[test]
     fn overlong_attributes_do_not_consume_next_message_on_stream() {
         let attr_header = [0xa0u8, 0x82, 0x20, 0x00]; // [0] declaring 8192 bytes
@@ -991,14 +990,108 @@ mod tests {
         stream.extend_from_slice(&[0x30, 0x06, 0x02, 0x01, 0x01, 0x02, 0x01, 0x02]);
 
         let mut cursor = std::io::Cursor::new(&stream);
+        // oracle: spec ITU-T X.690 §8.1.3
         assert!(matches!(
             picky_asn1_der::from_reader::<PrivateKeyInfo>(&mut cursor),
             Err(picky_asn1_der::Asn1DerError::TruncatedData)
         ));
+        // oracle: mutant stream reader stops at enclosing SEQUENCE boundary
         assert_eq!(
             cursor.position(),
             key_end,
             "reader must stop at the enclosing SEQUENCE boundary without consuming the next message"
+        );
+    }
+
+    #[test]
+    fn short_implicit_public_key_does_not_consume_next_message_on_stream() {
+        let public_key = [0x81u8, 0x01, 0x00]; // [1] IMPLICIT empty BIT STRING
+        let body_len = 3 /* version */
+            + 7 /* privateKeyAlgorithm */
+            + 36 /* privateKey */
+            + public_key.len(); /* publicKey */
+        let mut stream = Vec::with_capacity(2 /* SEQUENCE tag + length */ + body_len + 8 /* trailing message */);
+        stream.extend_from_slice(&[
+            0x30,
+            body_len as u8, // SEQUENCE
+            0x02,
+            0x01,
+            0x01, // version: v2(1)
+            0x30,
+            0x05,
+            0x06,
+            0x03,
+            0x2b,
+            0x65,
+            0x70, // privateKeyAlgorithm: id-Ed25519
+            0x04,
+            0x22,
+            0x04,
+            0x20, // privateKey
+        ]);
+        stream.extend_from_slice(&RFC8410_ED25519_SEED);
+        stream.extend_from_slice(&public_key);
+        let key_end = stream.len() as u64;
+        // Trailing bytes representing the next message on the same stream.
+        stream.extend_from_slice(&[0x30, 0x06, 0x02, 0x01, 0x01, 0x02, 0x01, 0x02]);
+
+        let mut cursor = std::io::Cursor::new(&stream);
+        // oracle: spec RFC 5958 §2
+        let decoded = picky_asn1_der::from_reader::<PrivateKeyInfo>(&mut cursor)
+            .expect("v2 key with short implicit publicKey should succeed");
+        let bit_string = &decoded.public_key.expect("publicKey should be present").0.0.0;
+        assert_eq!(bit_string.payload_view(), &[]);
+        // oracle: mutant bounded lookahead stops at enclosing SEQUENCE boundary
+        assert_eq!(
+            cursor.position(),
+            key_end,
+            "lookahead must stop at the enclosing SEQUENCE boundary without consuming the next message"
+        );
+    }
+
+    #[test]
+    fn truncated_implicit_public_key_does_not_consume_next_message_on_stream() {
+        let public_key = [0x81u8, 0x20]; // [1] IMPLICIT declaring 32 bytes at the end of the SEQUENCE
+        let body_len = 3 /* version */
+            + 7 /* privateKeyAlgorithm */
+            + 36 /* privateKey */
+            + public_key.len(); /* truncated publicKey header */
+        let mut stream = Vec::with_capacity(2 /* SEQUENCE tag + length */ + body_len + 8 /* trailing message */);
+        stream.extend_from_slice(&[
+            0x30,
+            body_len as u8, // SEQUENCE
+            0x02,
+            0x01,
+            0x01, // version: v2(1)
+            0x30,
+            0x05,
+            0x06,
+            0x03,
+            0x2b,
+            0x65,
+            0x70, // privateKeyAlgorithm: id-Ed25519
+            0x04,
+            0x22,
+            0x04,
+            0x20, // privateKey
+        ]);
+        stream.extend_from_slice(&RFC8410_ED25519_SEED);
+        stream.extend_from_slice(&public_key);
+        let key_end = stream.len() as u64;
+        // Trailing bytes representing the next message on the same stream.
+        stream.extend_from_slice(&[0x30, 0x06, 0x02, 0x01, 0x01, 0x02, 0x01, 0x02]);
+
+        let mut cursor = std::io::Cursor::new(&stream);
+        // oracle: spec ITU-T X.690 §8.1.3
+        assert!(matches!(
+            picky_asn1_der::from_reader::<PrivateKeyInfo>(&mut cursor),
+            Err(picky_asn1_der::Asn1DerError::TruncatedData)
+        ));
+        // oracle: mutant bounded payload read stops at enclosing SEQUENCE boundary
+        assert_eq!(
+            cursor.position(),
+            key_end,
+            "payload read must stop at the enclosing SEQUENCE boundary without consuming the next message"
         );
     }
 
