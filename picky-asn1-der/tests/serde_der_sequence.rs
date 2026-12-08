@@ -317,3 +317,18 @@ fn ignored_any_skips_multi_chunk_element_in_sequence() {
         from_bytes(&der).expect("sequence with multi-chunk ignored element");
     assert_eq!(trailing, 42);
 }
+
+#[test]
+fn raw_der_consumes_exact_non_minimal_length_header_in_sequence() {
+    let der = [
+        0x30, 0x06, // SEQUENCE (6 bytes)
+        0x05, 0x81, 0x00, // NULL with non-minimal 2-byte length encoding
+        0x02, 0x01, 0x2A, // INTEGER 42
+    ];
+
+    // oracle: spec ITU-T X.690 §8.1.3.5
+    let (raw, trailing): (picky_asn1_der::Asn1RawDer, u8) =
+        from_bytes(&der).expect("sequence with non-minimal length raw DER element");
+    assert_eq!(raw.0, vec![0x05, 0x81, 0x00]);
+    assert_eq!(trailing, 42);
+}

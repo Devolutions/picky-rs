@@ -60,10 +60,7 @@ pub struct Deserializer<'de> {
 
 impl Drop for Deserializer<'_> {
     fn drop(&mut self) {
-        // UNTESTED: wipe the entire scratch allocation when the deserializer drops so decoded secret key bytes do not linger on the heap.
-        // No test can observe freed heap memory after drop; keep resizing to capacity before calling `zeroize`.
-        self.buf.resize(self.buf.capacity(), 0);
-        self.buf.as_mut_slice().zeroize();
+        self.zeroize_buf();
     }
 }
 
@@ -83,6 +80,20 @@ impl<'de> Deserializer<'de> {
             max_len,
             end_pos: None,
         }
+    }
+
+    fn zeroize_buf(&mut self) {
+        // UNTESTED: wipe the entire scratch allocation before reallocation or drop so decoded secret key bytes do not linger on the heap.
+        // No test can observe freed heap memory after reallocation or drop; keep resizing to capacity before calling `zeroize`.
+        self.buf.resize(self.buf.capacity(), 0);
+        self.buf.as_mut_slice().zeroize();
+    }
+
+    fn resize_buf(&mut self, len: usize) {
+        if len > self.buf.capacity() {
+            self.zeroize_buf();
+        }
+        self.buf.resize(len, 0);
     }
 
     fn remaining_in_sequence(&self) -> Option<usize> {
@@ -159,7 +170,7 @@ impl<'de> Deserializer<'de> {
             return Err(Asn1DerError::TruncatedData);
         }
 
-        self.buf.resize(len, 0);
+        self.resize_buf(len);
         self.reader.read_exact(self.buf.as_mut_slice())?;
 
         debug_log!("object buffer: {:02X?}", self.buf);
@@ -536,7 +547,7 @@ impl<'de> serde::de::Deserializer<'de> for &mut Deserializer<'de> {
                     if self.remaining_in_sequence().is_some_and(|remaining| remaining < 2) {
                         return Err(Asn1DerError::TruncatedData);
                     }
-                    self.buf.resize(2, 0);
+                    self.resize_buf(2);
                     self.reader.read_exact(&mut self.buf)?;
                     return visitor.visit_bytes(&self.buf);
                 }

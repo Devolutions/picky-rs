@@ -244,8 +244,12 @@ impl<'de> de::Deserialize<'de> for PrivateKeyInfo {
 
                 // Decode the outer AlgorithmIdentifier TLV first so unread bytes inside its SEQUENCE cannot spill into privateKey or outer fields.
                 let raw_algorithm: Asn1RawDer = seq_next_element!(seq, PrivateKeyInfo, "private key algorithm");
+                #[cfg(feature = "zeroize")]
+                let raw_algorithm = zeroize::Zeroizing::new(raw_algorithm.0);
+                #[cfg(not(feature = "zeroize"))]
+                let raw_algorithm = raw_algorithm.0;
                 let private_key_algorithm: AlgorithmIdentifier =
-                    deserialize_exact_der(&raw_algorithm.0, Tag::SEQUENCE, "expected AlgorithmIdentifier SEQUENCE")?;
+                    deserialize_exact_der(&raw_algorithm, Tag::SEQUENCE, "expected AlgorithmIdentifier SEQUENCE")?;
 
                 enum PrivateKeyKind {
                     Rsa,
@@ -698,34 +702,26 @@ impl<'de> de::Deserialize<'de> for RsaPrivateKey {
                 let prime_1: IntegerAsn1 = seq.next_element()?.ok_or_else(|| de::Error::invalid_length(4, &self))?;
                 let prime_2: IntegerAsn1 = seq.next_element()?.ok_or_else(|| de::Error::invalid_length(5, &self))?;
 
-                let (exponent_1, exponent_2, coefficient) = if let Some(exponent_1) = seq.next_element()? {
-                    let exponent_2 = seq.next_element()?.ok_or_else(|| de::Error::invalid_length(7, &self))?;
-                    let coefficient = seq.next_element()?.ok_or_else(|| de::Error::invalid_length(8, &self))?;
-
-                    // RFC 8017 Appendix A.1.2 allows multi-prime RSA keys (`version == multi(1)`) to carry a trailing `otherPrimeInfos` SEQUENCE.
-                    // Consume and discard it here so it does not spill into an enclosing `PrivateKeyInfo` sequence.
-                    // Re-encoding a deserialized multi-prime `RsaPrivateKey` omits `otherPrimeInfos` because `RsaPrivateKey` does not store additional primes.
-                    if version.0 == [1] {
-                        if let Some(tag) = seq.next_element::<TagPeeker>()? {
-                            if tag.next_tag == Tag::SEQUENCE {
-                                let _ = seq.next_element::<de::IgnoredAny>()?;
-                            }
+                let (exponent_1, exponent_2, coefficient, has_crt_fields) =
+                    if let Some(exponent_1) = seq.next_element()? {
+                        let exponent_2 = seq.next_element()?.ok_or_else(|| de::Error::invalid_length(7, &self))?;
+                        let coefficient = seq.next_element()?.ok_or_else(|| de::Error::invalid_length(8, &self))?;
+                        (exponent_1, exponent_2, coefficient, true)
+                    } else {
+                        #[cfg(feature = "legacy")]
+                        {
+                            let (exponent_1, exponent_2, coefficient) =
+                                derive_legacy_rsa_crt_params(&private_exponent, &prime_1, &prime_2)?;
+                            (exponent_1, exponent_2, coefficient, false)
                         }
-                    }
+                        #[cfg(not(feature = "legacy"))]
+                        {
+                            return Err(de::Error::invalid_length(6, &self));
+                        }
+                    };
 
-                    (exponent_1, exponent_2, coefficient)
-                } else {
-                    #[cfg(feature = "legacy")]
-                    {
-                        derive_legacy_rsa_crt_params(&private_exponent, &prime_1, &prime_2)?
-                    }
-                    #[cfg(not(feature = "legacy"))]
-                    {
-                        return Err(de::Error::invalid_length(6, &self));
-                    }
-                };
-
-                Ok(RsaPrivateKey {
+                // Construct the key before reading any optional tail so its `Drop` wipes secret fields if the tail fails.
+                let key = RsaPrivateKey {
                     version,
                     modulus,
                     public_exponent,
@@ -735,7 +731,20 @@ impl<'de> de::Deserialize<'de> for RsaPrivateKey {
                     exponent_1,
                     exponent_2,
                     coefficient,
-                })
+                };
+
+                // RFC 8017 Appendix A.1.2 allows multi-prime RSA keys (`version == multi(1)`) to carry a trailing `otherPrimeInfos` SEQUENCE.
+                // Consume and discard it here so it does not spill into an enclosing `PrivateKeyInfo` sequence.
+                // Re-encoding a deserialized multi-prime `RsaPrivateKey` omits `otherPrimeInfos` because `RsaPrivateKey` does not store additional primes.
+                if has_crt_fields && key.version.0 == [1] {
+                    if let Some(tag) = seq.next_element::<TagPeeker>()? {
+                        if tag.next_tag == Tag::SEQUENCE {
+                            let _ = seq.next_element::<de::IgnoredAny>()?;
+                        }
+                    }
+                }
+
+                Ok(key)
             }
 
             fn visit_map<V>(self, mut map: V) -> Result<Self::Value, V::Error>
@@ -1754,7 +1763,7 @@ mod tests {
 
     #[test]
     fn rejects_truncated_rsa_private_key_sequence_inside_octet_string() {
-        // oracle: spec X.690 §8.1.3
+        // oracle: spec ITU-T X.690 §8.1.3
         let mut truncated_rsa = vec![
             0x30, 0x1c, // declares 28 bytes, but only 27 bytes (nine 3-byte INTEGERs) follow
             0x02, 0x01, 0x00, // version = two-prime(0)
