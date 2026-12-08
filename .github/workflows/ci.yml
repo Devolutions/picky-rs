@@ -218,6 +218,8 @@ jobs:
 
       - name: Run dependency review
         uses: actions/dependency-review-action@v5
+        with:
+          fail-on-scopes: runtime, development, unknown
 
   feature-powerset:
     name: Feature powerset
