@@ -1575,6 +1575,48 @@ mod tests {
     }
 
     #[rstest]
+    #[case::ed25519(ED25519_OID_LAST_BYTE, &RFC8032_ED25519_SEED, &RFC8032_ED25519_PUBLIC_KEY)]
+    #[case::x25519(X25519_OID_LAST_BYTE, &RFC7748_X25519_PRIVATE_KEY, &RFC7748_X25519_PUBLIC_KEY)]
+    fn ed_pkcs8_v2_with_smuggled_attributes_in_private_key_octet_string_is_rejected(
+        #[case] oid_last_byte: u8,
+        #[case] private_key: &[u8],
+        #[case] derived_public_key: &[u8],
+    ) {
+        // oracle: mutant unenforced privateKey OCTET STRING boundary lets trailing `a0 23` swallow mismatched [1] publicKey
+        let mut mismatched_public_key = derived_public_key.to_vec();
+        mismatched_public_key[0] ^= 0x01;
+
+        let mut inner_private_key = vec![0x04, private_key.len() as u8];
+        inner_private_key.extend_from_slice(private_key);
+        // Trailing `[0]` tag + length covering the 35-byte `[1] publicKey` field.
+        inner_private_key.extend_from_slice(&[0xa0, 0x23]);
+
+        let mut body = vec![
+            0x02,
+            0x01,
+            0x01, // version = v2(1)
+            0x30,
+            0x05,
+            0x06,
+            0x03,
+            0x2b,
+            0x65,
+            oid_last_byte, // AlgorithmIdentifier
+            0x04,
+            inner_private_key.len() as u8, // privateKey OCTET STRING (36 bytes)
+        ];
+        body.extend_from_slice(&inner_private_key);
+        body.extend_from_slice(&[0x81, 0x21, 0x00]);
+        body.extend_from_slice(&mismatched_public_key);
+
+        let mut der = vec![0x30, body.len() as u8];
+        der.extend_from_slice(&body);
+
+        let error = PrivateKey::from_pkcs8(&der).unwrap_err();
+        assert!(matches!(error, KeyError::Asn1Deserialization { .. }), "{error}");
+    }
+
+    #[rstest]
     #[case::ed448(ED448_OID_LAST_BYTE, &[0x11; 57], &[0x22; 57])]
     #[case::x448(X448_OID_LAST_BYTE, &[0x11; 56], &[0x22; 56])]
     fn unsupported_ed_pkcs8_v2_with_public_key_still_loads(

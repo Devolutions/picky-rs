@@ -17,7 +17,7 @@ use picky_asn1::wrapper::*;
 use serde::Deserialize;
 use serde::de::Visitor;
 use std::io::{Cursor, Read};
-use zeroize::Zeroizing;
+use zeroize::{Zeroize, Zeroizing};
 
 const DEFAULT_MAX_LEN: usize = 10240;
 
@@ -56,6 +56,15 @@ pub struct Deserializer<'de> {
     /// INVARIANT: When `Some(end)`, `end` is an absolute byte offset in `reader` at or before every outer sequence's end offset.
     /// All bounded read and lookahead helpers stop at `end`, and `Sequence::next_element_seed` restores the previous value on exit.
     end_pos: Option<usize>,
+}
+
+impl Drop for Deserializer<'_> {
+    fn drop(&mut self) {
+        // UNTESTED: wipe the entire scratch allocation when the deserializer drops so decoded secret key bytes do not linger on the heap.
+        // No test can observe freed heap memory after drop; keep resizing to capacity before calling `zeroize`.
+        self.buf.resize(self.buf.capacity(), 0);
+        self.buf.as_mut_slice().zeroize();
+    }
 }
 
 impl<'de> Deserializer<'de> {

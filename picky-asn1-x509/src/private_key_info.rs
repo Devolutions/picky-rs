@@ -244,20 +244,69 @@ impl<'de> de::Deserialize<'de> for PrivateKeyInfo {
                 let private_key_algorithm: AlgorithmIdentifier =
                     seq_next_element!(seq, PrivateKeyInfo, "private key algorithm");
 
-                let private_key = if private_key_algorithm.is_a(oids::rsa_encryption()) {
-                    PrivateKeyValue::Rsa(seq_next_element!(seq, PrivateKeyInfo, "rsa oid"))
+                enum PrivateKeyKind {
+                    Rsa,
+                    Ec,
+                    Ed,
+                }
+
+                let private_key_kind = if private_key_algorithm.is_a(oids::rsa_encryption()) {
+                    PrivateKeyKind::Rsa
                 } else if matches!(private_key_algorithm.parameters(), AlgorithmIdentifierParameters::Ec(_)) {
-                    PrivateKeyValue::EC(seq_next_element!(seq, PrivateKeyInfo, "ec private key"))
-                } else if private_key_algorithm.is_one_of([oids::ed25519(), oids::x25519()]) {
-                    PrivateKeyValue::ED(seq_next_element!(seq, PrivateKeyInfo, "curve25519 private key"))
-                } else if private_key_algorithm.is_one_of([oids::ed448(), oids::x448()]) {
-                    PrivateKeyValue::ED(seq_next_element!(seq, PrivateKeyInfo, "curve448 private key"))
+                    PrivateKeyKind::Ec
+                } else if private_key_algorithm.is_one_of([
+                    oids::ed25519(),
+                    oids::x25519(),
+                    oids::ed448(),
+                    oids::x448(),
+                ]) {
+                    PrivateKeyKind::Ed
                 } else {
                     return Err(serde_invalid_value!(
                         PrivateKeyInfo,
                         "unsupported algorithm",
                         "a supported algorithm"
                     ));
+                };
+
+                let Some(private_key_tag) = seq.next_element::<TagPeeker>()? else {
+                    return Err(serde_invalid_value!(
+                        PrivateKeyInfo,
+                        "missing privateKey field",
+                        "an OCTET STRING privateKey"
+                    ));
+                };
+                if private_key_tag.next_tag != Tag::OCTET_STRING {
+                    return Err(serde_invalid_value!(
+                        PrivateKeyInfo,
+                        "unexpected tag for privateKey field",
+                        "an OCTET STRING privateKey"
+                    ));
+                }
+
+                // Decode the outer OCTET STRING first so the nested private-key value cannot cross the OCTET STRING boundary or leave unread bytes for outer fields to misinterpret.
+                let raw_private_key: OctetStringAsn1 = seq_next_element!(seq, PrivateKeyInfo, "private key");
+                #[cfg(feature = "zeroize")]
+                let raw_private_key = zeroize::Zeroizing::new(raw_private_key.0);
+                #[cfg(not(feature = "zeroize"))]
+                let raw_private_key = raw_private_key.0;
+
+                let private_key = match private_key_kind {
+                    PrivateKeyKind::Rsa => PrivateKeyValue::Rsa(OctetStringAsn1Container(deserialize_exact_der(
+                        &raw_private_key,
+                        Tag::SEQUENCE,
+                        "expected RSAPrivateKey SEQUENCE inside privateKey",
+                    )?)),
+                    PrivateKeyKind::Ec => PrivateKeyValue::EC(OctetStringAsn1Container(deserialize_exact_der(
+                        &raw_private_key,
+                        Tag::SEQUENCE,
+                        "expected ECPrivateKey SEQUENCE inside privateKey",
+                    )?)),
+                    PrivateKeyKind::Ed => PrivateKeyValue::ED(OctetStringAsn1Container(deserialize_exact_der(
+                        &raw_private_key,
+                        Tag::OCTET_STRING,
+                        "expected CurvePrivateKey OCTET STRING inside privateKey",
+                    )?)),
                 };
 
                 let mut last_tag = seq.next_element::<TagPeeker>()?;
@@ -333,6 +382,34 @@ impl<'de> de::Deserialize<'de> for PrivateKeyInfo {
         }
 
         deserializer.deserialize_seq(Visitor)
+    }
+}
+
+/// Deserializes a single DER value from `bytes`, verifying both its outer tag and that no trailing bytes remain.
+fn deserialize_exact_der<T, E>(bytes: &[u8], expected_tag: Tag, unexpected_tag_msg: &str) -> Result<T, E>
+where
+    T: for<'de> de::Deserialize<'de>,
+    E: de::Error,
+{
+    let mut inner = picky_asn1_der::Deserializer::new_from_bytes(bytes);
+    let tag = <TagPeeker as de::Deserialize>::deserialize(&mut inner).map_err(de::Error::custom)?;
+    if tag.next_tag != expected_tag {
+        return Err(de::Error::invalid_value(
+            de::Unexpected::Other(unexpected_tag_msg),
+            &"a valid nested privateKey DER value",
+        ));
+    }
+
+    let value = T::deserialize(&mut inner).map_err(de::Error::custom)?;
+
+    match <TagPeeker as de::Deserialize>::deserialize(&mut inner) {
+        Err(picky_asn1_der::Asn1DerError::TruncatedData) => Ok(value),
+        Ok(_) => Err(serde_invalid_value!(
+            PrivateKeyInfo,
+            "trailing bytes inside privateKey OCTET STRING",
+            "a single DER value filling the privateKey OCTET STRING"
+        )),
+        Err(err) => Err(de::Error::custom(err)),
     }
 }
 
@@ -1557,5 +1634,67 @@ mod tests {
         assert_eq!(rsa.exponent_1.0, [0x01]);
         assert_eq!(rsa.exponent_2.0, [0x03]);
         assert_eq!(rsa.coefficient.0, [0x02]);
+    }
+
+    #[test]
+    fn rejects_trailing_bytes_inside_ed_private_key_octet_string() {
+        // oracle: mutant unenforced OCTET STRING boundary lets trailing `a0 23` swallow an outer [1] publicKey
+        let mut inner = vec![0x04, 0x20];
+        inner.extend_from_slice(&[0x11; 32]);
+        // Smuggled [0] attributes header whose length covers the 35-byte [1] publicKey below.
+        inner.extend_from_slice(&[0xa0, 0x23]);
+
+        let mut body = vec![
+            0x02,
+            0x01,
+            PRIVATE_KEY_INFO_VERSION_2, // version = v2(1)
+            0x30,
+            0x05,
+            0x06,
+            0x03,
+            0x2b,
+            0x65,
+            0x70, // AlgorithmIdentifier: Ed25519
+            0x04,
+            inner.len() as u8, // privateKey OCTET STRING (36 bytes)
+        ];
+        body.extend_from_slice(&inner);
+        body.extend_from_slice(&[0x81, 0x21, 0x00]);
+        body.extend_from_slice(&[0x22; 32]);
+
+        let mut der = vec![0x30, body.len() as u8];
+        der.extend_from_slice(&body);
+
+        picky_asn1_der::from_bytes::<PrivateKeyInfo>(&der)
+            .expect_err("trailing bytes inside Ed privateKey OCTET STRING must be rejected");
+    }
+
+    #[test]
+    fn rejects_non_octet_string_inner_tag_in_ed_private_key() {
+        // oracle: spec RFC 8410 §7
+        let mut inner = vec![0x03, 0x21, 0x00]; // BIT STRING instead of CurvePrivateKey OCTET STRING
+        inner.extend_from_slice(&[0x11; 32]);
+
+        let mut body = vec![
+            0x02,
+            0x01,
+            PRIVATE_KEY_INFO_VERSION_1, // version = v1(0)
+            0x30,
+            0x05,
+            0x06,
+            0x03,
+            0x2b,
+            0x65,
+            0x70, // AlgorithmIdentifier: Ed25519
+            0x04,
+            inner.len() as u8, // privateKey OCTET STRING
+        ];
+        body.extend_from_slice(&inner);
+
+        let mut der = vec![0x30, body.len() as u8];
+        der.extend_from_slice(&body);
+
+        picky_asn1_der::from_bytes::<PrivateKeyInfo>(&der)
+            .expect_err("non-OCTET STRING inner CurvePrivateKey must be rejected");
     }
 }
