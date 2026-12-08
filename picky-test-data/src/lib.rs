@@ -89,6 +89,20 @@ pub const PSDIAG_ROOT: &str = include_str!("../test_assets/authenticode-psdiagno
 pub const PSDIAG_INTER: &str = include_str!("../test_assets/authenticode-psdiagnostics/2_psdiag_inter.pem");
 pub const PSDIAG_LEAF: &str = include_str!("../test_assets/authenticode-psdiagnostics/3_psdiag_leaf.pem");
 pub const PSDIAG_SIGNATURE: &str = include_str!("../test_assets/authenticode-psdiagnostics/psdiag_signature.p7b");
+
+// RFC 10073 Appendix E composite ML-DSA test vectors: self-signed certificates and raw public keys (base64).
+pub const COMPOSITE_MLDSA44_RSA2048_PSS_SHA256_CERT: &str =
+    include_str!("../test_assets/composite_mldsa/mldsa44-rsa2048-pss-sha256.crt");
+pub const COMPOSITE_MLDSA44_RSA2048_PSS_SHA256_PK: &str =
+    include_str!("../test_assets/composite_mldsa/mldsa44-rsa2048-pss-sha256.pk");
+pub const COMPOSITE_MLDSA65_ED25519_SHA512_CERT: &str =
+    include_str!("../test_assets/composite_mldsa/mldsa65-ed25519-sha512.crt");
+pub const COMPOSITE_MLDSA65_ED25519_SHA512_PK: &str =
+    include_str!("../test_assets/composite_mldsa/mldsa65-ed25519-sha512.pk");
+pub const COMPOSITE_MLDSA87_ECDSA_P521_SHA512_CERT: &str =
+    include_str!("../test_assets/composite_mldsa/mldsa87-ecdsa-p521-sha512.crt");
+pub const COMPOSITE_MLDSA87_ECDSA_P521_SHA512_PK: &str =
+    include_str!("../test_assets/composite_mldsa/mldsa87-ecdsa-p521-sha512.pk");
 // }}
 
 // cfg_if::cfg_if! { if #[cfg(feature = "jose")] {

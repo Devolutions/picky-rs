@@ -313,4 +313,67 @@ mod tests {
         let encoded = picky_test_data::MISSING_AUTH_KEY_ID;
         let _decoded = picky_asn1_der::from_bytes::<Certificate>(encoded).unwrap();
     }
+
+    // oracle: spec RFC 10073 §E
+    #[test]
+    fn composite_mldsa44_rsa2048_pss_sha256_certificate() {
+        check_composite_mldsa_certificate(
+            picky_test_data::COMPOSITE_MLDSA44_RSA2048_PSS_SHA256_CERT,
+            picky_test_data::COMPOSITE_MLDSA44_RSA2048_PSS_SHA256_PK,
+            crate::oids::id_mldsa44_rsa2048_pss_sha256(),
+        );
+    }
+
+    // oracle: spec RFC 10073 §E
+    #[test]
+    fn composite_mldsa65_ed25519_sha512_certificate() {
+        check_composite_mldsa_certificate(
+            picky_test_data::COMPOSITE_MLDSA65_ED25519_SHA512_CERT,
+            picky_test_data::COMPOSITE_MLDSA65_ED25519_SHA512_PK,
+            crate::oids::id_mldsa65_ed25519_sha512(),
+        );
+    }
+
+    // oracle: spec RFC 10073 §E
+    #[test]
+    fn composite_mldsa87_ecdsa_p521_sha512_certificate() {
+        check_composite_mldsa_certificate(
+            picky_test_data::COMPOSITE_MLDSA87_ECDSA_P521_SHA512_CERT,
+            picky_test_data::COMPOSITE_MLDSA87_ECDSA_P521_SHA512_PK,
+            crate::oids::id_mldsa87_ecdsa_p521_sha512(),
+        );
+    }
+
+    /// Parses an RFC 10073 Appendix E self-signed certificate and checks its algorithms and public key.
+    fn check_composite_mldsa_certificate(pem: &str, public_key_base64: &str, oid: oid::ObjectIdentifier) {
+        let encoded = decode_base64_lines(pem);
+        let public_key = decode_base64_lines(public_key_base64);
+
+        let cert = picky_asn1_der::from_bytes::<Certificate>(&encoded).expect("composite ML-DSA certificate");
+
+        // oracle: spec RFC 10073 §7
+        // Every composite ML-DSA algorithm identifier has its parameters absent.
+        let expected_algorithm = AlgorithmIdentifier::new_unchecked(oid, crate::AlgorithmIdentifierParameters::None);
+        pretty_assertions::assert_eq!(cert.signature_algorithm, expected_algorithm);
+        pretty_assertions::assert_eq!(cert.tbs_certificate.signature, expected_algorithm);
+        let spki = &cert.tbs_certificate.subject_public_key_info;
+        pretty_assertions::assert_eq!(spki.algorithm, expected_algorithm);
+
+        // oracle: spec RFC 10073 §5.1
+        // The BIT STRING holds the serialized composite public key, which the vector gives as `pk`.
+        match &spki.subject_public_key {
+            crate::PublicKey::Mldsa(key) => pretty_assertions::assert_eq!(key.0.payload_view(), public_key),
+            other => panic!("expected a composite ML-DSA public key, got {other:?}"),
+        }
+
+        // oracle: property round-trip
+        let reencoded = picky_asn1_der::to_vec(&cert).expect("composite ML-DSA certificate serialization");
+        pretty_assertions::assert_eq!(reencoded, encoded);
+    }
+
+    /// Decodes base64 text split across lines, skipping PEM boundary lines.
+    fn decode_base64_lines(text: &str) -> Vec<u8> {
+        let base64: String = text.lines().filter(|line| !line.starts_with("-----")).collect();
+        general_purpose::STANDARD.decode(base64).expect("valid base64")
+    }
 }

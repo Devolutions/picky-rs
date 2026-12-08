@@ -404,6 +404,8 @@ impl<'de> de::Deserialize<'de> for AlgorithmIdentifier {
                     | oids::ID_MLDSA_44
                     | oids::ID_MLDSA_65
                     | oids::ID_MLDSA_87 => AlgorithmIdentifierParameters::None,
+                    // RFC 10073 §7 defines every composite ML-DSA algorithm with `PARAMS ARE absent`.
+                    x if oids::is_composite_mldsa(x) => AlgorithmIdentifierParameters::None,
                     oids::DSA_WITH_SHA1 => {
                         // A note from [RFC 3927](https://www.ietf.org/rfc/rfc3279.txt)
                         // When the id-dsa-with-sha1 algorithm identifier appears as the
@@ -1374,5 +1376,72 @@ mod tests {
         ];
         let mldsa = AlgorithmIdentifier::new_mldsa_87();
         check_serde!(mldsa: AlgorithmIdentifier in expected);
+    }
+
+    // oracle: spec RFC 10073 §6
+    // Each row pairs an algorithm name with the last arc of its `1.3.6.1.5.5.7.6` OID.
+    #[test]
+    fn composite_mldsa_parameters_absent() {
+        let cases = [
+            ("id-MLDSA44-RSA2048-PSS-SHA256", oids::ID_MLDSA44_RSA2048_PSS_SHA256, 37),
+            (
+                "id-MLDSA44-RSA2048-PKCS15-SHA256",
+                oids::ID_MLDSA44_RSA2048_PKCS15_SHA256,
+                38,
+            ),
+            ("id-MLDSA44-Ed25519-SHA512", oids::ID_MLDSA44_ED25519_SHA512, 39),
+            ("id-MLDSA44-ECDSA-P256-SHA256", oids::ID_MLDSA44_ECDSA_P256_SHA256, 40),
+            ("id-MLDSA65-RSA3072-PSS-SHA512", oids::ID_MLDSA65_RSA3072_PSS_SHA512, 41),
+            (
+                "id-MLDSA65-RSA3072-PKCS15-SHA512",
+                oids::ID_MLDSA65_RSA3072_PKCS15_SHA512,
+                42,
+            ),
+            ("id-MLDSA65-RSA4096-PSS-SHA512", oids::ID_MLDSA65_RSA4096_PSS_SHA512, 43),
+            (
+                "id-MLDSA65-RSA4096-PKCS15-SHA512",
+                oids::ID_MLDSA65_RSA4096_PKCS15_SHA512,
+                44,
+            ),
+            ("id-MLDSA65-ECDSA-P256-SHA512", oids::ID_MLDSA65_ECDSA_P256_SHA512, 45),
+            ("id-MLDSA65-ECDSA-P384-SHA512", oids::ID_MLDSA65_ECDSA_P384_SHA512, 46),
+            (
+                "id-MLDSA65-ECDSA-brainpoolP256r1-SHA512",
+                oids::ID_MLDSA65_ECDSA_BRAINPOOLP256R1_SHA512,
+                47,
+            ),
+            ("id-MLDSA65-Ed25519-SHA512", oids::ID_MLDSA65_ED25519_SHA512, 48),
+            ("id-MLDSA87-ECDSA-P384-SHA512", oids::ID_MLDSA87_ECDSA_P384_SHA512, 49),
+            (
+                "id-MLDSA87-ECDSA-brainpoolP384r1-SHA512",
+                oids::ID_MLDSA87_ECDSA_BRAINPOOLP384R1_SHA512,
+                50,
+            ),
+            ("id-MLDSA87-Ed448-SHAKE256", oids::ID_MLDSA87_ED448_SHAKE256, 51),
+            ("id-MLDSA87-RSA3072-PSS-SHA512", oids::ID_MLDSA87_RSA3072_PSS_SHA512, 52),
+            ("id-MLDSA87-RSA4096-PSS-SHA512", oids::ID_MLDSA87_RSA4096_PSS_SHA512, 53),
+            ("id-MLDSA87-ECDSA-P521-SHA512", oids::ID_MLDSA87_ECDSA_P521_SHA512, 54),
+        ];
+
+        for (name, oid, arc) in cases {
+            pretty_assertions::assert_eq!(oid, format!("1.3.6.1.5.5.7.6.{arc}"), "{name}");
+
+            // oracle: spec RFC 10073 §7
+            // The algorithm identifier is a SEQUENCE holding only the OID, because its parameters are absent.
+            let encoded = [
+                0x30, 0x0A, // SEQUENCE
+                0x06, 0x08, 0x2B, 0x06, 0x01, 0x05, 0x05, 0x07, 0x06, arc, // OBJECT IDENTIFIER
+            ];
+            let decoded: AlgorithmIdentifier = picky_asn1_der::from_bytes(&encoded)
+                .unwrap_or_else(|error| panic!("{name}: failed deserialization: {error}"));
+            let expected = AlgorithmIdentifier::new_unchecked(
+                oid.to_owned().try_into().unwrap(),
+                AlgorithmIdentifierParameters::None,
+            );
+            pretty_assertions::assert_eq!(decoded, expected, "{name}");
+
+            // oracle: property round-trip
+            pretty_assertions::assert_eq!(picky_asn1_der::to_vec(&decoded).unwrap(), encoded, "{name}");
+        }
     }
 }

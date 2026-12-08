@@ -68,6 +68,26 @@ define_oid! {
     ID_MLDSA_65 => id_mldsa_65 => "2.16.840.1.101.3.4.3.18",
     ID_MLDSA_87 => id_mldsa_87 => "2.16.840.1.101.3.4.3.19",
 
+    // Composite ML-DSA (RFC 10073)
+    ID_MLDSA44_RSA2048_PSS_SHA256 => id_mldsa44_rsa2048_pss_sha256 => "1.3.6.1.5.5.7.6.37",
+    ID_MLDSA44_RSA2048_PKCS15_SHA256 => id_mldsa44_rsa2048_pkcs15_sha256 => "1.3.6.1.5.5.7.6.38",
+    ID_MLDSA44_ED25519_SHA512 => id_mldsa44_ed25519_sha512 => "1.3.6.1.5.5.7.6.39",
+    ID_MLDSA44_ECDSA_P256_SHA256 => id_mldsa44_ecdsa_p256_sha256 => "1.3.6.1.5.5.7.6.40",
+    ID_MLDSA65_RSA3072_PSS_SHA512 => id_mldsa65_rsa3072_pss_sha512 => "1.3.6.1.5.5.7.6.41",
+    ID_MLDSA65_RSA3072_PKCS15_SHA512 => id_mldsa65_rsa3072_pkcs15_sha512 => "1.3.6.1.5.5.7.6.42",
+    ID_MLDSA65_RSA4096_PSS_SHA512 => id_mldsa65_rsa4096_pss_sha512 => "1.3.6.1.5.5.7.6.43",
+    ID_MLDSA65_RSA4096_PKCS15_SHA512 => id_mldsa65_rsa4096_pkcs15_sha512 => "1.3.6.1.5.5.7.6.44",
+    ID_MLDSA65_ECDSA_P256_SHA512 => id_mldsa65_ecdsa_p256_sha512 => "1.3.6.1.5.5.7.6.45",
+    ID_MLDSA65_ECDSA_P384_SHA512 => id_mldsa65_ecdsa_p384_sha512 => "1.3.6.1.5.5.7.6.46",
+    ID_MLDSA65_ECDSA_BRAINPOOLP256R1_SHA512 => id_mldsa65_ecdsa_brainpoolp256r1_sha512 => "1.3.6.1.5.5.7.6.47",
+    ID_MLDSA65_ED25519_SHA512 => id_mldsa65_ed25519_sha512 => "1.3.6.1.5.5.7.6.48",
+    ID_MLDSA87_ECDSA_P384_SHA512 => id_mldsa87_ecdsa_p384_sha512 => "1.3.6.1.5.5.7.6.49",
+    ID_MLDSA87_ECDSA_BRAINPOOLP384R1_SHA512 => id_mldsa87_ecdsa_brainpoolp384r1_sha512 => "1.3.6.1.5.5.7.6.50",
+    ID_MLDSA87_ED448_SHAKE256 => id_mldsa87_ed448_shake256 => "1.3.6.1.5.5.7.6.51",
+    ID_MLDSA87_RSA3072_PSS_SHA512 => id_mldsa87_rsa3072_pss_sha512 => "1.3.6.1.5.5.7.6.52",
+    ID_MLDSA87_RSA4096_PSS_SHA512 => id_mldsa87_rsa4096_pss_sha512 => "1.3.6.1.5.5.7.6.53",
+    ID_MLDSA87_ECDSA_P521_SHA512 => id_mldsa87_ecdsa_p521_sha512 => "1.3.6.1.5.5.7.6.54",
+
 
     // Certicom Object Identifiers
     SECP384R1 => secp384r1 => "1.3.132.0.34",
@@ -262,4 +282,33 @@ define_oid! {
     KEY_FILE_PROTECTION_DESCRIPTOR => key_file_protection_descriptor => "1.3.6.1.4.1.311.74.1.2",
     SSDL_PROTECTION_DESCRIPTOR => ssdl_protection_descriptor => "1.3.6.1.4.1.311.74.1.5",
     LOCAL_PROTECTION_DESCRIPTOR => local_protection_descriptor => "1.3.6.1.4.1.311.74.1.8",
+}
+
+/// Returns whether `oid` is one of the composite ML-DSA algorithms of [RFC 10073 §6 "Algorithm Identifiers and Parameters"][rfc].
+///
+/// The same OID identifies both the composite signature algorithm and the composite public key.
+///
+/// [rfc]: https://www.rfc-editor.org/rfc/rfc10073#section-6
+pub fn is_composite_mldsa(oid: &str) -> bool {
+    matches!(
+        oid,
+        ID_MLDSA44_RSA2048_PSS_SHA256
+            | ID_MLDSA44_RSA2048_PKCS15_SHA256
+            | ID_MLDSA44_ED25519_SHA512
+            | ID_MLDSA44_ECDSA_P256_SHA256
+            | ID_MLDSA65_RSA3072_PSS_SHA512
+            | ID_MLDSA65_RSA3072_PKCS15_SHA512
+            | ID_MLDSA65_RSA4096_PSS_SHA512
+            | ID_MLDSA65_RSA4096_PKCS15_SHA512
+            | ID_MLDSA65_ECDSA_P256_SHA512
+            | ID_MLDSA65_ECDSA_P384_SHA512
+            | ID_MLDSA65_ECDSA_BRAINPOOLP256R1_SHA512
+            | ID_MLDSA65_ED25519_SHA512
+            | ID_MLDSA87_ECDSA_P384_SHA512
+            | ID_MLDSA87_ECDSA_BRAINPOOLP384R1_SHA512
+            | ID_MLDSA87_ED448_SHAKE256
+            | ID_MLDSA87_RSA3072_PSS_SHA512
+            | ID_MLDSA87_RSA4096_PSS_SHA512
+            | ID_MLDSA87_ECDSA_P521_SHA512
+    )
 }
