@@ -50,6 +50,7 @@ pub struct Deserializer<'de> {
     header_only: bool,
     raw_der: bool,
     max_len: usize,
+    end_pos: Option<usize>,
 }
 
 impl<'de> Deserializer<'de> {
@@ -66,6 +67,7 @@ impl<'de> Deserializer<'de> {
             header_only: false,
             raw_der: false,
             max_len,
+            end_pos: None,
         }
     }
 
@@ -664,13 +666,28 @@ impl<'de> serde::de::Deserializer<'de> for &mut Deserializer<'de> {
     fn deserialize_ignored_any<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value> {
         debug_log!("deserialize_ignored_any");
 
-        // Skip tag
-        self.reader.read_one()?;
+        let len = match self.end_pos {
+            Some(end_pos) => {
+                let remaining = end_pos.saturating_sub(self.reader.pos());
+                let mut bounded = (&mut self.reader).take(remaining as u64);
+                // Skip tag and read length without reading past the enclosing sequence.
+                bounded.read_one()?;
+                Length::deserialized(bounded)?
+            }
+            None => {
+                // Skip tag and read length.
+                self.reader.read_one()?;
+                Length::deserialized(&mut self.reader)?
+            }
+        };
 
-        // Read len and skip payload without allocating unbounded memory
-        let len = Length::deserialized(&mut self.reader)?;
-        if len > self.max_len {
-            debug_log!("TRUNCATED DATA (invalid len: found {}, max is {})", len, self.max_len);
+        // Bound skipped payload length by both the configured limit and any enclosing sequence.
+        let max_len = match self.end_pos {
+            Some(end_pos) => self.max_len.min(end_pos.saturating_sub(self.reader.pos())),
+            None => self.max_len,
+        };
+        if max_len < len {
+            debug_log!("TRUNCATED DATA (invalid len: found {}, max is {})", len, max_len);
             return Err(Asn1DerError::TruncatedData);
         }
 

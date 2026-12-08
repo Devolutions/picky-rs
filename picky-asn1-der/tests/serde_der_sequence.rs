@@ -65,6 +65,44 @@ fn ignored_any_rejects_oversized_truncated_length() {
 
 // oracle: spec ITU-T X.690 §8.1.3
 #[test]
+fn ignored_any_respects_configured_max_len_on_complete_input() {
+    let at_limit = [0xA0, 0x04, 0x11, 0x22, 0x33, 0x44];
+    picky_asn1_der::from_reader_with_max_len::<serde::de::IgnoredAny>(&at_limit[..], 4)
+        .expect("complete ignored payload at max_len should succeed");
+
+    let above_limit = [0xA0, 0x05, 0x11, 0x22, 0x33, 0x44, 0x55];
+    match picky_asn1_der::from_reader_with_max_len::<serde::de::IgnoredAny>(&above_limit[..], 4) {
+        Err(Asn1DerError::TruncatedData) => (),
+        result => panic!("complete ignored payload above max_len => invalid result: {result:?}"),
+    }
+}
+
+// oracle: spec ITU-T X.690 §8.1.3
+#[test]
+fn ignored_any_does_not_read_past_enclosing_sequence_into_next_message() {
+    let mut stream = Vec::new();
+    stream.extend_from_slice(&[
+        0x30, 0x04, // SEQUENCE (4 bytes)
+        0xA0, 0x82, 0x20, 0x00, // [0] declaring 8192 bytes at the end of the SEQUENCE
+    ]);
+    // Following message on the same stream must remain unread.
+    let next_message = [0x02, 0x01, 0x2A, 0x05, 0x00];
+    stream.extend_from_slice(&next_message);
+
+    let mut cursor = std::io::Cursor::new(&stream);
+    match picky_asn1_der::from_reader::<(serde::de::IgnoredAny,)>(&mut cursor) {
+        Err(Asn1DerError::TruncatedData) => (),
+        result => panic!("overlong ignored element in sequence => invalid result: {result:?}"),
+    }
+    assert_eq!(
+        cursor.position(),
+        6,
+        "reader must stop at the enclosing SEQUENCE boundary without consuming the next message"
+    );
+}
+
+// oracle: spec ITU-T X.690 §8.1.3
+#[test]
 fn ignored_any_skips_multi_chunk_element_in_sequence() {
     let mut der = vec![
         0x30, 0x82, 0x01, 0x33, // SEQUENCE (307 bytes: 304-byte [0] + 3-byte INTEGER)
