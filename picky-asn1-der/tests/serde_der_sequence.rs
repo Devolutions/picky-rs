@@ -178,6 +178,131 @@ fn truncated_implicit_tag_payload_does_not_consume_next_message_on_stream() {
     );
 }
 
+#[test]
+fn recovered_element_error_does_not_extend_sequence_boundary_into_next_message() {
+    struct RecoveringSeq(Option<u8>);
+
+    impl<'de> serde::Deserialize<'de> for RecoveringSeq {
+        fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+        where
+            D: serde::Deserializer<'de>,
+        {
+            struct Visitor;
+
+            impl<'de> serde::de::Visitor<'de> for Visitor {
+                type Value = RecoveringSeq;
+
+                fn expecting(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                    formatter.write_str("sequence that recovers from a failed first element")
+                }
+
+                fn visit_seq<A>(self, mut seq: A) -> Result<Self::Value, A::Error>
+                where
+                    A: serde::de::SeqAccess<'de>,
+                {
+                    let _ = seq.next_element::<bool>();
+                    let trailing = seq.next_element::<u8>()?;
+                    Ok(RecoveringSeq(trailing))
+                }
+            }
+
+            deserializer.deserialize_seq(Visitor)
+        }
+    }
+
+    let mut stream = Vec::new();
+    stream.extend_from_slice(&[
+        0x30, 0x02, // SEQUENCE (2 bytes)
+        0x01, 0x01, // truncated BOOLEAN header consuming both sequence bytes before failing
+    ]);
+    // Following message on the same stream must remain unread.
+    stream.extend_from_slice(&[0x02, 0x01, 0x2A]);
+
+    let mut cursor = std::io::Cursor::new(&stream);
+    let decoded: RecoveringSeq =
+        picky_asn1_der::from_reader(&mut cursor).expect("recovering visitor should stop at sequence boundary");
+    // oracle: mutant sequence length accounts for bytes consumed before element error
+    assert_eq!(decoded.0, None);
+    assert_eq!(
+        cursor.position(),
+        4,
+        "recovered element error must not extend the SEQUENCE boundary into the next message"
+    );
+    let next_value: u8 = picky_asn1_der::from_reader(&mut cursor).expect("next message on stream");
+    assert_eq!(next_value, 42);
+}
+
+#[test]
+fn raw_der_lookahead_does_not_consume_next_message_on_stream() {
+    let mut stream = Vec::new();
+    stream.extend_from_slice(&[
+        0x30, 0x02, // SEQUENCE (2 bytes)
+        0x05, 0x00, // NULL
+    ]);
+    stream.extend_from_slice(&[0x02, 0x01, 0x2A]);
+
+    let mut cursor = std::io::Cursor::new(&stream);
+    let (raw,): (picky_asn1_der::Asn1RawDer,) =
+        picky_asn1_der::from_reader(&mut cursor).expect("raw DER element in sequence");
+    assert_eq!(raw.0, vec![0x05, 0x00]);
+    // oracle: mutant raw DER lookahead stops at enclosing SEQUENCE boundary
+    assert_eq!(
+        cursor.position(),
+        4,
+        "raw DER lookahead must stop at the enclosing SEQUENCE boundary without consuming the next message"
+    );
+    let next_value: u8 = picky_asn1_der::from_reader(&mut cursor).expect("next message on stream");
+    assert_eq!(next_value, 42);
+}
+
+#[test]
+fn application_tag_lookahead_does_not_consume_next_message_on_stream() {
+    let mut stream = Vec::new();
+    stream.extend_from_slice(&[
+        0x30, 0x05, // SEQUENCE (5 bytes)
+        0x60, 0x03, 0x02, 0x01, 0x07, // [APPLICATION 0] INTEGER 7
+    ]);
+    stream.extend_from_slice(&[0x02, 0x01, 0x2A]);
+
+    let mut cursor = std::io::Cursor::new(&stream);
+    let (decoded,): (picky_asn1_der::application_tag::ApplicationTag<u8, 0>,) =
+        picky_asn1_der::from_reader(&mut cursor).expect("application tag element in sequence");
+    assert_eq!(decoded.0, 7);
+    // oracle: mutant deserialize_enum lookahead stops at enclosing SEQUENCE boundary
+    assert_eq!(
+        cursor.position(),
+        7,
+        "application tag lookahead must stop at the enclosing SEQUENCE boundary without consuming the next message"
+    );
+    let next_value: u8 = picky_asn1_der::from_reader(&mut cursor).expect("next message on stream");
+    assert_eq!(next_value, 42);
+}
+
+#[test]
+fn header_only_truncated_at_sequence_boundary_does_not_consume_next_message() {
+    let mut stream = Vec::new();
+    stream.extend_from_slice(&[
+        0x30, 0x01, // SEQUENCE (1 byte)
+        0x30, // truncated SEQUENCE header missing its length byte
+    ]);
+    stream.extend_from_slice(&[0x02, 0x01, 0x2A]);
+
+    let mut cursor = std::io::Cursor::new(&stream);
+    // oracle: spec ITU-T X.690 §8.1.3
+    match picky_asn1_der::from_reader::<(picky_asn1::wrapper::HeaderOnly<picky_asn1::wrapper::Asn1SequenceOf<()>>,)>(
+        &mut cursor,
+    ) {
+        Err(Asn1DerError::TruncatedData) => (),
+        result => panic!("truncated header-only element in sequence => invalid result: {result:?}"),
+    }
+    // oracle: mutant header-only read stops at enclosing SEQUENCE boundary
+    assert_eq!(
+        cursor.position(),
+        3,
+        "header-only read must stop at the enclosing SEQUENCE boundary without consuming the next message"
+    );
+}
+
 // oracle: spec ITU-T X.690 §8.1.3
 #[test]
 fn ignored_any_skips_multi_chunk_element_in_sequence() {

@@ -107,19 +107,13 @@ impl<'de> Deserializer<'de> {
 
     /// Reads tag and length of the next DER object without reading past any enclosing sequence.
     fn h_next_tag_len(&mut self) -> Result<(Tag, usize)> {
-        match self.remaining_in_sequence() {
-            Some(remaining) => {
-                let mut bounded = (&mut self.reader).take(remaining as u64);
-                let tag = Tag::from(bounded.read_one()?);
-                let len = Length::deserialized(bounded)?;
-                Ok((tag, len))
-            }
-            None => {
-                let tag = Tag::from(self.reader.read_one()?);
-                let len = Length::deserialized(&mut self.reader)?;
-                Ok((tag, len))
-            }
-        }
+        let limit = self
+            .remaining_in_sequence()
+            .map_or(u64::MAX, |remaining| remaining as u64);
+        let mut bounded = (&mut self.reader).take(limit);
+        let tag = Tag::from(bounded.read_one()?);
+        let len = Length::deserialized(bounded)?;
+        Ok((tag, len))
     }
 
     /// Reads the next DER object into `self.buf` and returns the tag.
