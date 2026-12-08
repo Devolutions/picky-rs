@@ -1582,7 +1582,7 @@ mod tests {
         #[case] private_key: &[u8],
         #[case] derived_public_key: &[u8],
     ) {
-        // oracle: mutant unenforced privateKey OCTET STRING boundary lets trailing `a0 23` swallow mismatched [1] publicKey
+        // oracle: spec RFC 8410 §7
         let mut mismatched_public_key = derived_public_key.to_vec();
         mismatched_public_key[0] ^= 0x01;
 
@@ -1624,7 +1624,7 @@ mod tests {
         #[case] private_key: &[u8],
         #[case] derived_public_key: &[u8],
     ) {
-        // oracle: mutant incomplete AlgorithmIdentifier consumption lets decoy seed and `a0 47` skip mismatched [1] publicKey
+        // oracle: spec RFC 8410 §3
         let mut mismatched_public_key = derived_public_key.to_vec();
         mismatched_public_key[0] ^= 0x01;
 

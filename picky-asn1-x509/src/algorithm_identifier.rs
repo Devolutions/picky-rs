@@ -352,6 +352,37 @@ impl<'de> de::Deserialize<'de> for AlgorithmIdentifier {
     where
         D: de::Deserializer<'de>,
     {
+        struct RsaNullParam;
+
+        impl<'de> de::Deserialize<'de> for RsaNullParam {
+            fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+            where
+                D: de::Deserializer<'de>,
+            {
+                if deserializer.is_human_readable() {
+                    <()>::deserialize(deserializer)?;
+                    return Ok(Self);
+                }
+
+                let params = Asn1RawDer::deserialize(deserializer)?;
+                // UNTESTED: wipe any overlong parameter bytes on error so an enlarged AlgorithmIdentifier length cannot leave private key bytes unwiped on the heap.
+                // No test can observe freed heap memory after drop; keep `Zeroizing` wrapping `params.0` before validating its bytes.
+                #[cfg(feature = "zeroize")]
+                let params = zeroize::Zeroizing::new(params.0);
+                #[cfg(not(feature = "zeroize"))]
+                let params = params.0;
+
+                if params.as_slice() != [Tag::NULL.inner(), 0x00] {
+                    return Err(de::Error::invalid_value(
+                        de::Unexpected::Other("malformed RSA NULL parameter"),
+                        &"DER NULL parameter",
+                    ));
+                }
+
+                Ok(Self)
+            }
+        }
+
         struct Visitor;
 
         impl<'de> de::Visitor<'de> for Visitor {
@@ -379,15 +410,8 @@ impl<'de> de::Deserialize<'de> for AlgorithmIdentifier {
                     | oids::ID_RSASSA_PKCS1_V1_5_WITH_SHA3_384
                     | oids::ID_RSASSA_PKCS1_V1_5_WITH_SHA3_512 => {
                         // Some implementations omit RSA algorithm parameters (e.g. rsa-export 0.1.1).
-                        // When present, the parameter must be a DER NULL (`05 00`).
-                        if let Some(params) = seq.next_element::<Asn1RawDer>()? {
-                            if params.0.as_slice() != [Tag::NULL.inner(), 0x00] {
-                                return Err(de::Error::invalid_value(
-                                    de::Unexpected::Bytes(&params.0),
-                                    &"DER NULL parameter",
-                                ));
-                            }
-                        }
+                        // When present, the parameter must be a DER NULL (`05 00`) or Serde unit in human-readable formats.
+                        let _ = seq.next_element::<RsaNullParam>()?;
                         AlgorithmIdentifierParameters::Null
                     }
                     oids::RSASSA_PSS => AlgorithmIdentifierParameters::RsassaPss(seq_next_element!(
@@ -1331,7 +1355,7 @@ mod tests {
 
     #[test]
     fn rsa_encryption_rejects_malformed_params() {
-        // oracle: spec RFC 3279 §2.3.1, ITU-T X.690 §8.1.3
+        // oracle: spec RFC 3279 §2.3.1, ITU-T X.690 §8.1.3, ITU-T X.690 §10.1
         let cases: &[(&str, &[u8])] = &[
             ("truncated NULL", &[0x05, 0x01]),
             ("context-specific tag", &[0x80, 0x00]),
@@ -1359,6 +1383,57 @@ mod tests {
             picky_asn1_der::from_bytes::<AlgorithmIdentifier>(&encoded)
                 .expect_err(&format!("malformed RSA parameter ({case_name}) must be rejected"));
         }
+    }
+
+    #[test]
+    fn rsa_encryption_accepts_unit_param_in_human_readable_format() {
+        use serde::de::IntoDeserializer;
+        use serde::de::value::{Error as ValueError, SeqDeserializer};
+
+        enum Elem {
+            Oid(&'static str),
+            Null,
+        }
+
+        impl<'de> IntoDeserializer<'de, ValueError> for Elem {
+            type Deserializer = Self;
+
+            fn into_deserializer(self) -> Self::Deserializer {
+                self
+            }
+        }
+
+        impl<'de> serde::Deserializer<'de> for Elem {
+            type Error = ValueError;
+
+            fn deserialize_any<V: de::Visitor<'de>>(self, visitor: V) -> Result<V::Value, Self::Error> {
+                match self {
+                    Self::Oid(s) => visitor.visit_str(s),
+                    Self::Null => visitor.visit_unit(),
+                }
+            }
+
+            fn deserialize_newtype_struct<V: de::Visitor<'de>>(
+                self,
+                _name: &'static str,
+                visitor: V,
+            ) -> Result<V::Value, Self::Error> {
+                visitor.visit_newtype_struct(self)
+            }
+
+            serde::forward_to_deserialize_any! {
+                bool i8 i16 i32 i64 i128 u8 u16 u32 u64 u128 f32 f64 char str string
+                bytes byte_buf option unit unit_struct seq tuple
+                tuple_struct map struct enum identifier ignored_any
+            }
+        }
+
+        // oracle: spec RFC 3279 §2.3.1
+        let deserializer =
+            SeqDeserializer::<_, ValueError>::new([Elem::Oid(oids::RSA_ENCRYPTION), Elem::Null].into_iter());
+        let decoded = AlgorithmIdentifier::deserialize(deserializer)
+            .expect("human-readable RSA AlgorithmIdentifier with unit NULL must deserialize");
+        pretty_assertions::assert_eq!(decoded, AlgorithmIdentifier::new_rsa_encryption());
     }
 
     #[test]

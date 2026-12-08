@@ -836,21 +836,16 @@ impl<'de> de::Deserialize<'de> for RsaPrivateKey {
                 partial.prime_1 = Some(seq.next_element()?.ok_or_else(|| de::Error::invalid_length(4, &self))?);
                 partial.prime_2 = Some(seq.next_element()?.ok_or_else(|| de::Error::invalid_length(5, &self))?);
 
-                let has_crt_fields = if let Some(exponent_1) = seq.next_element()? {
+                if let Some(exponent_1) = seq.next_element()? {
                     partial.exponent_1 = Some(exponent_1);
                     partial.exponent_2 = Some(seq.next_element()?.ok_or_else(|| de::Error::invalid_length(7, &self))?);
                     partial.coefficient = Some(seq.next_element()?.ok_or_else(|| de::Error::invalid_length(8, &self))?);
-                    true
                 } else {
-                    #[cfg(feature = "legacy")]
-                    {
-                        false
-                    }
                     #[cfg(not(feature = "legacy"))]
                     {
                         return Err(de::Error::invalid_length(6, &self));
                     }
-                };
+                }
 
                 // Construct the key before reading any optional tail so its `Drop` wipes secret fields if the tail fails.
                 let key = partial.finish()?;
@@ -858,7 +853,7 @@ impl<'de> de::Deserialize<'de> for RsaPrivateKey {
                 // RFC 8017 Appendix A.1.2 allows multi-prime RSA keys (`version == multi(1)`) to carry a trailing `otherPrimeInfos` SEQUENCE.
                 // Consume and discard it here so it does not spill into an enclosing `PrivateKeyInfo` sequence.
                 // Re-encoding a deserialized multi-prime `RsaPrivateKey` omits `otherPrimeInfos` because `RsaPrivateKey` does not store additional primes.
-                if has_crt_fields && key.version.0 == [1] {
+                if key.version.0 == [1] {
                     if let Some(tag) = seq.next_element::<TagPeeker>()? {
                         if tag.next_tag == Tag::SEQUENCE {
                             let _ = seq.next_element::<de::IgnoredAny>()?;
@@ -876,65 +871,25 @@ impl<'de> de::Deserialize<'de> for RsaPrivateKey {
                 let mut partial = PartialRsaPrivateKey::empty();
 
                 while let Some(key) = map.next_key()? {
-                    match key {
-                        Field::Version => {
-                            if partial.version.is_some() {
-                                return Err(de::Error::duplicate_field("version"));
-                            }
-                            partial.version = Some(map.next_value()?);
-                        }
-                        Field::Modulus => {
-                            if partial.modulus.is_some() {
-                                return Err(de::Error::duplicate_field("modulus"));
-                            }
-                            partial.modulus = Some(map.next_value()?);
-                        }
-                        Field::PublicExponent => {
-                            if partial.public_exponent.is_some() {
-                                return Err(de::Error::duplicate_field("public_exponent"));
-                            }
-                            partial.public_exponent = Some(map.next_value()?);
-                        }
-                        Field::PrivateExponent => {
-                            if partial.private_exponent.is_some() {
-                                return Err(de::Error::duplicate_field("private_exponent"));
-                            }
-                            partial.private_exponent = Some(map.next_value()?);
-                        }
-                        Field::Prime1 => {
-                            if partial.prime_1.is_some() {
-                                return Err(de::Error::duplicate_field("prime_1"));
-                            }
-                            partial.prime_1 = Some(map.next_value()?);
-                        }
-                        Field::Prime2 => {
-                            if partial.prime_2.is_some() {
-                                return Err(de::Error::duplicate_field("prime_2"));
-                            }
-                            partial.prime_2 = Some(map.next_value()?);
-                        }
-                        Field::Exponent1 => {
-                            if partial.exponent_1.is_some() {
-                                return Err(de::Error::duplicate_field("exponent_1"));
-                            }
-                            partial.exponent_1 = Some(map.next_value()?);
-                        }
-                        Field::Exponent2 => {
-                            if partial.exponent_2.is_some() {
-                                return Err(de::Error::duplicate_field("exponent_2"));
-                            }
-                            partial.exponent_2 = Some(map.next_value()?);
-                        }
-                        Field::Coefficient => {
-                            if partial.coefficient.is_some() {
-                                return Err(de::Error::duplicate_field("coefficient"));
-                            }
-                            partial.coefficient = Some(map.next_value()?);
-                        }
+                    let (slot, name) = match key {
+                        Field::Version => (&mut partial.version, "version"),
+                        Field::Modulus => (&mut partial.modulus, "modulus"),
+                        Field::PublicExponent => (&mut partial.public_exponent, "public_exponent"),
+                        Field::PrivateExponent => (&mut partial.private_exponent, "private_exponent"),
+                        Field::Prime1 => (&mut partial.prime_1, "prime_1"),
+                        Field::Prime2 => (&mut partial.prime_2, "prime_2"),
+                        Field::Exponent1 => (&mut partial.exponent_1, "exponent_1"),
+                        Field::Exponent2 => (&mut partial.exponent_2, "exponent_2"),
+                        Field::Coefficient => (&mut partial.coefficient, "coefficient"),
                         Field::Ignore => {
                             let _ = map.next_value::<de::IgnoredAny>()?;
+                            continue;
                         }
+                    };
+                    if slot.is_some() {
+                        return Err(de::Error::duplicate_field(name));
                     }
+                    *slot = Some(map.next_value()?);
                 }
 
                 partial.finish()
@@ -1757,7 +1712,7 @@ mod tests {
 
     #[test]
     fn rejects_trailing_bytes_inside_ed_private_key_octet_string() {
-        // oracle: mutant unenforced OCTET STRING boundary lets trailing `a0 23` swallow an outer [1] publicKey
+        // oracle: spec RFC 8410 §7
         let mut inner = vec![0x04, 0x20];
         inner.extend_from_slice(&[0x11; 32]);
         // Smuggled [0] attributes header whose length covers the 35-byte [1] publicKey below.
@@ -1819,7 +1774,7 @@ mod tests {
 
     #[test]
     fn rejects_trailing_bytes_inside_ed_algorithm_identifier() {
-        // oracle: mutant incomplete AlgorithmIdentifier consumption lets trailing `04 22 ... a0 47` skip real privateKey and [1] publicKey
+        // oracle: spec RFC 8410 §3
         let mut alg_body = vec![0x06, 0x03, 0x2b, 0x65, 0x70, 0x04, 0x22, 0x04, 0x20];
         alg_body.extend_from_slice(&[0x33; 32]);
         // Smuggled [0] attributes header whose length covers the real 36-byte privateKey and 35-byte [1] publicKey below.
