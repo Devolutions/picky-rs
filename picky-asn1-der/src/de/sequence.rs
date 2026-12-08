@@ -24,17 +24,25 @@ impl<'de> SeqAccess<'de> for Sequence<'_, 'de> {
             return Ok(None);
         }
 
-        // Deserialize the element
+        // Deserialize the element within the remaining sequence bytes.
         let pos = self.de.reader.pos();
-        let element = seed.deserialize(&mut *self.de)?;
+        let seq_end_pos = pos.saturating_add(self.len);
+        let prev_end_pos = self.de.end_pos;
+        self.de.end_pos = Some(match prev_end_pos {
+            Some(end) => end.min(seq_end_pos),
+            None => seq_end_pos,
+        });
+        let element = seed.deserialize(&mut *self.de);
+        self.de.end_pos = prev_end_pos;
 
         let read = self.de.reader.pos() - pos;
         if self.len < read {
+            self.len = 0;
             debug_log!("TRUNCATED DATA (read more than necessary??)");
             return Err(Asn1DerError::TruncatedData);
         }
         self.len -= read;
 
-        Ok(Some(element))
+        Ok(Some(element?))
     }
 }
