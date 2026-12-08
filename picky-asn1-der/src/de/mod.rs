@@ -158,9 +158,10 @@ impl<'de> Deserializer<'de> {
             }
             self.reader.read_exact(&mut header[2..2 + num_len_bytes])?;
 
-            let mut num = [0u8; std::mem::size_of::<usize>()];
-            num[std::mem::size_of::<usize>() - num_len_bytes..].copy_from_slice(&header[2..2 + num_len_bytes]);
-            (2 + num_len_bytes, usize::from_be_bytes(num))
+            let msg_len = header[2..2 + num_len_bytes]
+                .iter()
+                .fold(0usize, |acc, &byte| (acc << 8) | usize::from(byte));
+            (2 + num_len_bytes, msg_len)
         };
 
         let total_len = header_len.checked_add(msg_len).ok_or(Asn1DerError::TruncatedData)?;

@@ -340,5 +340,10 @@ fn raw_der_does_not_read_past_tlv_from_reader() {
     // oracle: spec ITU-T X.690 §8.1.3
     let raw: picky_asn1_der::Asn1RawDer = picky_asn1_der::from_reader(&mut cursor).expect("empty SEQUENCE raw DER");
     assert_eq!(raw.0, vec![0x30, 0x00]);
-    assert_eq!(cursor.position(), 2);
+    // oracle: mutant raw DER read stops at the TLV boundary without reading subsequent bytes
+    assert_eq!(
+        cursor.position(),
+        2,
+        "raw DER read must stop at the TLV boundary without reading subsequent bytes from the reader"
+    );
 }
