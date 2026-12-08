@@ -584,14 +584,23 @@ csaQwO9jFvbQFIpCvcMRjaunLfhIWiYDdg==
     }
 
     #[rstest]
-    #[case(EC_PRIVATE_KEY_NIST256_PEM, &ring::signature::ECDSA_P256_SHA256_ASN1_SIGNING, HashAlgorithm::SHA2_256)]
-    #[case(EC_PRIVATE_KEY_NIST384_PEM, &ring::signature::ECDSA_P384_SHA384_ASN1_SIGNING, HashAlgorithm::SHA2_384)]
-    fn sign_and_verify_compatibility_with_ring(
+    #[case::nist_p256(
+        EC_PRIVATE_KEY_NIST256_PEM,
+        &aws_lc_rs::signature::ECDSA_P256_SHA256_ASN1_SIGNING,
+        HashAlgorithm::SHA2_256
+    )]
+    #[case::nist_p384(
+        EC_PRIVATE_KEY_NIST384_PEM,
+        &aws_lc_rs::signature::ECDSA_P384_SHA384_ASN1_SIGNING,
+        HashAlgorithm::SHA2_384
+    )]
+    // oracle: reference aws-lc-rs 1.19.0
+    fn sign_and_verify_compatibility_with_aws_lc_rs(
         #[case] key_pem: &str,
-        #[case] algorithm: &'static ring::signature::EcdsaSigningAlgorithm,
+        #[case] algorithm: &'static aws_lc_rs::signature::EcdsaSigningAlgorithm,
         #[case] hash: HashAlgorithm,
     ) {
-        // sign using ring
+        // Sign using aws-lc-rs.
         let private_key = PrivateKey::from_pem_str(key_pem).unwrap();
         let public_key = PublicKey::try_from(private_key).unwrap();
         let msg = b"hello world";
@@ -616,16 +625,14 @@ csaQwO9jFvbQFIpCvcMRjaunLfhIWiYDdg==
             _ => panic!("no this condition"),
         };
 
-        let rng = ring::rand::SystemRandom::new();
-
         let keypair =
-            ring::signature::EcdsaKeyPair::from_private_key_and_public_key(algorithm, &privk, &pubk, &rng).unwrap();
+            aws_lc_rs::signature::EcdsaKeyPair::from_private_key_and_public_key(algorithm, &privk, &pubk).unwrap();
 
-        let rng = ring::rand::SystemRandom::new();
+        let rng = aws_lc_rs::rand::SystemRandom::new();
         let signature = keypair.sign(&rng, msg).unwrap();
         let sig = signature.as_ref().to_vec();
 
-        // verify using rust-crypto
+        // Verify using RustCrypto.
         let signature_algorithm = SignatureAlgorithm::Ecdsa(hash);
 
         signature_algorithm.verify(&public_key, msg, &sig).unwrap();
