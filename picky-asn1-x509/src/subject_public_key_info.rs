@@ -11,6 +11,9 @@ pub enum PublicKey {
     Ec(EncapsulatedEcPoint),
     /// Used For Ed25519, Ed448, X25519, and X448 keys
     Ed(EncapsulatedEcPoint),
+    /// Used for ML-DSA keys and for the composite ML-DSA keys of RFC 10073.
+    ///
+    /// The `SubjectPublicKeyInfo` algorithm OID tells them apart.
     Mldsa(EncapsulatedMldsaPublicKey),
 }
 
@@ -117,6 +120,11 @@ impl<'de> de::Deserialize<'de> for SubjectPublicKeyInfo {
                     }
                     oids::ID_MLDSA_44 | oids::ID_MLDSA_65 | oids::ID_MLDSA_87 => {
                         PublicKey::Mldsa(seq_next_element!(seq, SubjectPublicKeyInfo, "mldsa key"))
+                    }
+                    // RFC 10073 §5.1 stores the composite key as the raw `mldsaPK || tradPK` bytes in the BIT STRING.
+                    // `algorithm` keeps the composite OID, which tells it apart from a pure ML-DSA key.
+                    x if oids::is_composite_mldsa(x) => {
+                        PublicKey::Mldsa(seq_next_element!(seq, SubjectPublicKeyInfo, "composite mldsa key"))
                     }
                     _ => {
                         return Err(serde_invalid_value!(
