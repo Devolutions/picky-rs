@@ -36,7 +36,7 @@ impl<T: Write> WriteExt for T {
 
 const PEEKED_BUFFER_SIZE: usize = 10;
 
-#[derive(Debug)]
+#[derive(Debug, Clone, Copy)]
 pub struct PeekedContent {
     len: usize,
     buffer: [u8; PEEKED_BUFFER_SIZE],
@@ -60,8 +60,8 @@ impl PeekedContent {
         self.len
     }
 
-    pub fn buffer(&self) -> [u8; PEEKED_BUFFER_SIZE] {
-        self.buffer
+    pub fn as_slice(&self) -> &[u8] {
+        &self.buffer[..self.len]
     }
 }
 
@@ -93,18 +93,19 @@ impl<R: Read> PeekableReader<R> {
         Ok(self.peeked.buffer[0])
     }
 
-    /// Peeks several bytes at once without removing them from the `read`-queue
-    /// Buffer size is defined by `PeekedBuffer`.
+    /// Peeks up to `max_bytes` bytes (capped at `PEEKED_BUFFER_SIZE`) without advancing `pos`.
     ///
-    /// Successive calls to `peek_buffer` always return the same bytes.
-    pub fn peek_buffer(&mut self) -> io::Result<&PeekedContent> {
-        // Check if we already have peeked data
-        if self.peeked.len < PEEKED_BUFFER_SIZE {
-            let n = self.reader.read(&mut self.peeked.buffer[self.peeked.len..])?;
+    /// Successive calls with the same bound return the same bytes.
+    pub fn peek_buffer_bounded(&mut self, max_bytes: usize) -> io::Result<PeekedContent> {
+        let target = max_bytes.min(PEEKED_BUFFER_SIZE);
+        if self.peeked.len < target {
+            let n = self.reader.read(&mut self.peeked.buffer[self.peeked.len..target])?;
             self.peeked.len += n;
         }
 
-        Ok(&self.peeked)
+        let mut content = self.peeked;
+        content.len = content.len.min(target);
+        Ok(content)
     }
 
     /// The current position (amount of bytes read)

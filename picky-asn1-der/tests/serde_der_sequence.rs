@@ -63,7 +63,7 @@ fn ignored_any_rejects_oversized_truncated_length() {
     }
 }
 
-// oracle: spec ITU-T X.690 §8.1.3
+// oracle: mutant configured max_len enforcement on complete ignored payloads
 #[test]
 fn ignored_any_respects_configured_max_len_on_complete_input() {
     let at_limit = [0xA0, 0x04, 0x11, 0x22, 0x33, 0x44];
@@ -77,7 +77,6 @@ fn ignored_any_respects_configured_max_len_on_complete_input() {
     }
 }
 
-// oracle: spec ITU-T X.690 §8.1.3
 #[test]
 fn ignored_any_does_not_read_past_enclosing_sequence_into_next_message() {
     let mut stream = Vec::new();
@@ -90,14 +89,92 @@ fn ignored_any_does_not_read_past_enclosing_sequence_into_next_message() {
     stream.extend_from_slice(&next_message);
 
     let mut cursor = std::io::Cursor::new(&stream);
+    // oracle: spec ITU-T X.690 §8.1.3
     match picky_asn1_der::from_reader::<(serde::de::IgnoredAny,)>(&mut cursor) {
         Err(Asn1DerError::TruncatedData) => (),
         result => panic!("overlong ignored element in sequence => invalid result: {result:?}"),
     }
+    // oracle: mutant stream reader stops at enclosing SEQUENCE boundary
     assert_eq!(
         cursor.position(),
         6,
         "reader must stop at the enclosing SEQUENCE boundary without consuming the next message"
+    );
+}
+
+#[test]
+fn ignored_any_header_crossing_sequence_boundary_does_not_consume_next_message() {
+    let mut stream = Vec::new();
+    stream.extend_from_slice(&[
+        0x30, 0x03, // SEQUENCE (3 bytes)
+        0xA0, 0x82, 0x20, // [0] with 2-byte length truncated at the SEQUENCE boundary
+    ]);
+    // Following message on the same stream must remain unread.
+    let next_message = [0x02, 0x01, 0x2A, 0x05, 0x00];
+    stream.extend_from_slice(&next_message);
+
+    let mut cursor = std::io::Cursor::new(&stream);
+    // oracle: spec ITU-T X.690 §8.1.3
+    match picky_asn1_der::from_reader::<(serde::de::IgnoredAny,)>(&mut cursor) {
+        Err(Asn1DerError::TruncatedData) => (),
+        result => panic!("header crossing sequence boundary => invalid result: {result:?}"),
+    }
+    // oracle: mutant bounded header read stops at enclosing SEQUENCE boundary
+    assert_eq!(
+        cursor.position(),
+        5,
+        "header read must stop at the enclosing SEQUENCE boundary without consuming the next message"
+    );
+}
+
+#[test]
+fn short_implicit_tag_lookahead_does_not_consume_next_message_on_stream() {
+    let mut stream = Vec::new();
+    stream.extend_from_slice(&[
+        0x30, 0x03, // SEQUENCE (3 bytes)
+        0x81, 0x01, 0x00, // [1] IMPLICIT empty BIT STRING
+    ]);
+    // Following message on the same stream must remain unread.
+    stream.extend_from_slice(&[0x02, 0x01, 0x2A]);
+
+    let mut cursor = std::io::Cursor::new(&stream);
+    // oracle: spec ITU-T X.690 §8.6
+    let (decoded,): (picky_asn1::wrapper::ImplicitContextTag1<picky_asn1::wrapper::BitStringAsn1>,) =
+        picky_asn1_der::from_reader(&mut cursor).expect("short implicit element in sequence");
+    assert_eq!(decoded.0.0.payload_view(), &[]);
+    // oracle: mutant bounded lookahead stops at enclosing SEQUENCE boundary
+    assert_eq!(
+        cursor.position(),
+        5,
+        "lookahead must stop at the enclosing SEQUENCE boundary without consuming the next message"
+    );
+    let next_value: u8 = picky_asn1_der::from_reader(&mut cursor).expect("next message on stream");
+    assert_eq!(next_value, 42);
+}
+
+#[test]
+fn truncated_implicit_tag_payload_does_not_consume_next_message_on_stream() {
+    let mut stream = Vec::new();
+    stream.extend_from_slice(&[
+        0x30, 0x02, // SEQUENCE (2 bytes)
+        0x81, 0x20, // [1] IMPLICIT declaring 32 bytes at the end of the SEQUENCE
+    ]);
+    // Following message on the same stream must remain unread.
+    stream.extend_from_slice(&[0x02, 0x01, 0x2A, 0x05, 0x00]);
+
+    let mut cursor = std::io::Cursor::new(&stream);
+    // oracle: spec ITU-T X.690 §8.1.3
+    match picky_asn1_der::from_reader::<(picky_asn1::wrapper::ImplicitContextTag1<picky_asn1::wrapper::BitStringAsn1>,)>(
+        &mut cursor,
+    ) {
+        Err(Asn1DerError::TruncatedData) => (),
+        result => panic!("truncated implicit element in sequence => invalid result: {result:?}"),
+    }
+    // oracle: mutant bounded payload read stops at enclosing SEQUENCE boundary
+    assert_eq!(
+        cursor.position(),
+        4,
+        "payload read must stop at the enclosing SEQUENCE boundary without consuming the next message"
     );
 }
 
