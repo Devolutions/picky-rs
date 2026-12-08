@@ -332,3 +332,13 @@ fn raw_der_consumes_exact_non_minimal_length_header_in_sequence() {
     assert_eq!(raw.0, vec![0x05, 0x81, 0x00]);
     assert_eq!(trailing, 42);
 }
+
+#[test]
+fn raw_der_does_not_read_past_tlv_from_reader() {
+    let mut cursor = std::io::Cursor::new([0x30u8, 0x00, 0x04, 0x22, 0x04, 0x20, 0xAA, 0xBB, 0xCC, 0xDD]);
+
+    // oracle: spec ITU-T X.690 §8.1.3
+    let raw: picky_asn1_der::Asn1RawDer = picky_asn1_der::from_reader(&mut cursor).expect("empty SEQUENCE raw DER");
+    assert_eq!(raw.0, vec![0x30, 0x00]);
+    assert_eq!(cursor.position(), 2);
+}
