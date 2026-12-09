@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [[0.1.3](https://github.com/Devolutions/picky-rs/compare/picky-test-data-v0.1.2...picky-test-data-v0.1.3)] - 2026-12-09
+
+### <!-- 1 -->Features
+
+- Export composite ML-DSA certificate fixtures from RFC 10073 Appendix E. ([#619](https://github.com/Devolutions/picky-rs/issues/619)) ([78756f3a54](https://github.com/Devolutions/picky-rs/commit/78756f3a54362ac0b0358fe583a5328a7a3fb4f2))
+- Export the corresponding base64-encoded composite ML-DSA public key fixtures. ([#619](https://github.com/Devolutions/picky-rs/issues/619)) ([78756f3a54](https://github.com/Devolutions/picky-rs/commit/78756f3a54362ac0b0358fe583a5328a7a3fb4f2))
+
+### <!-- 7 -->Build
+
+- Export `RSA_2048_UNBALANCED_PK` and `SSH_PRIVATE_KEY_RSA_2048_UNBALANCED` for testing keys with unbalanced primes. ([#601](https://github.com/Devolutions/picky-rs/issues/601)) ([9816dc5483](https://github.com/Devolutions/picky-rs/commit/9816dc5483709507898fe5d257386cb9eef8ce7c))
+- Export `SSH_PRIVATE_KEY_RSA_2049` for testing a key with a 2049-bit modulus. ([#601](https://github.com/Devolutions/picky-rs/issues/601)) ([9816dc5483](https://github.com/Devolutions/picky-rs/commit/9816dc5483709507898fe5d257386cb9eef8ce7c))
+
+
+
 ## [[0.1.2](https://github.com/Devolutions/picky-rs/compare/picky-test-data-v0.1.1...picky-test-data-v0.1.2)] - 2026-10-26
 
 ### <!-- 4 -->Bug Fixes

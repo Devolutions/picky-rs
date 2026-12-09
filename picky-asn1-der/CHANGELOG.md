@@ -6,6 +6,17 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [[0.5.9](https://github.com/Devolutions/picky-rs/compare/picky-asn1-der-v0.5.8...picky-asn1-der-v0.5.9)] - 2026-12-09
+
+### <!-- 4 -->Bug Fixes
+
+- Keep DER reads inside their enclosing `SEQUENCE`. ([#617](https://github.com/Devolutions/picky-rs/issues/617)) ([941eb8a2de](https://github.com/Devolutions/picky-rs/commit/941eb8a2de05fcf6183ccea2a7596a9431d40714))
+- Enforce the configured size limit when skipping DER values. ([#617](https://github.com/Devolutions/picky-rs/issues/617)) ([941eb8a2de](https://github.com/Devolutions/picky-rs/commit/941eb8a2de05fcf6183ccea2a7596a9431d40714))
+- Read exactly one value when deserializing raw DER from a stream. ([#620](https://github.com/Devolutions/picky-rs/issues/620)) ([9b4b071b8d](https://github.com/Devolutions/picky-rs/commit/9b4b071b8d96a86644a1116d5090ceda4a9c023e))
+- Wipe decoder buffers that may hold secret material when they are no longer needed. ([#620](https://github.com/Devolutions/picky-rs/issues/620)) ([9b4b071b8d](https://github.com/Devolutions/picky-rs/commit/9b4b071b8d96a86644a1116d5090ceda4a9c023e))
+
+
+
 ## [[0.5.8](https://github.com/Devolutions/picky-rs/compare/picky-asn1-der-v0.5.7...picky-asn1-der-v0.5.8)] - 2026-12-01
 
 ### <!-- 4 -->Bug Fixes

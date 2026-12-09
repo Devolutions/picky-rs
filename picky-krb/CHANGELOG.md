@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [[0.13.3](https://github.com/Devolutions/picky-rs/compare/picky-krb-v0.13.2...picky-krb-v0.13.3)] - 2026-12-09
+
+### <!-- 7 -->Build
+
+- [**breaking**] Raise the minimum supported Rust version from 1.85 to 1.87. ([#601](https://github.com/Devolutions/picky-rs/issues/601)) ([9816dc5483](https://github.com/Devolutions/picky-rs/commit/9816dc5483709507898fe5d257386cb9eef8ce7c))
+- Require `crypto-bigint` 0.7.11 or later within the 0.7 series. ([#601](https://github.com/Devolutions/picky-rs/issues/601)) ([9816dc5483](https://github.com/Devolutions/picky-rs/commit/9816dc5483709507898fe5d257386cb9eef8ce7c))
+
+
+
 ## [[0.13.2](https://github.com/Devolutions/picky-rs/compare/picky-krb-v0.13.1...picky-krb-v0.13.2)] - 2026-12-01
 
 ### <!-- 1 -->Features

@@ -6,6 +6,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [[0.16.0](https://github.com/Devolutions/picky-rs/compare/picky-asn1-x509-v0.15.6...picky-asn1-x509-v0.16.0)] - 2026-12-09
+
+### <!-- 1 -->Features
+
+- Parse X.509 certificates with composite ML-DSA public keys or signature identifiers as defined in RFC 10073. ([#619](https://github.com/Devolutions/picky-rs/issues/619)) ([78756f3a54](https://github.com/Devolutions/picky-rs/commit/78756f3a54362ac0b0358fe583a5328a7a3fb4f2))
+- Expose composite ML-DSA algorithm OIDs and the `oids::is_composite_mldsa` helper. ([#619](https://github.com/Devolutions/picky-rs/issues/619)) ([78756f3a54](https://github.com/Devolutions/picky-rs/commit/78756f3a54362ac0b0358fe583a5328a7a3fb4f2))
+
+### <!-- 4 -->Bug Fixes
+
+- Encode the optional `OneAsymmetricKey` public key with the RFC 5958 `[1] IMPLICIT` tag and continue accepting legacy explicit encoding on input. ([#617](https://github.com/Devolutions/picky-rs/issues/617)) ([941eb8a2de](https://github.com/Devolutions/picky-rs/commit/941eb8a2de05fcf6183ccea2a7596a9431d40714))
+- [**breaking**] Reject version 1 `OneAsymmetricKey` values that contain a public key. ([#617](https://github.com/Devolutions/picky-rs/issues/617)) ([941eb8a2de](https://github.com/Devolutions/picky-rs/commit/941eb8a2de05fcf6183ccea2a7596a9431d40714))
+- Validate the optional public key's DER `BIT STRING` encoding. ([#617](https://github.com/Devolutions/picky-rs/issues/617)) ([941eb8a2de](https://github.com/Devolutions/picky-rs/commit/941eb8a2de05fcf6183ccea2a7596a9431d40714))
+- Preserve the optional public key when decoding `OneAsymmetricKey` values that also contain attributes. ([#617](https://github.com/Devolutions/picky-rs/issues/617)) ([941eb8a2de](https://github.com/Devolutions/picky-rs/commit/941eb8a2de05fcf6183ccea2a7596a9431d40714))
+- Reject malformed or trailing fields when decoding PKCS#8 private keys. ([#620](https://github.com/Devolutions/picky-rs/issues/620)) ([9b4b071b8d](https://github.com/Devolutions/picky-rs/commit/9b4b071b8d96a86644a1116d5090ceda4a9c023e))
+- Reject malformed RSA algorithm parameters while accepting absent parameters or DER `NULL`. ([#620](https://github.com/Devolutions/picky-rs/issues/620)) ([9b4b071b8d](https://github.com/Devolutions/picky-rs/commit/9b4b071b8d96a86644a1116d5090ceda4a9c023e))
+
+### <!-- 7 -->Build
+
+- [**breaking**] Raise the minimum supported Rust version from 1.85 to 1.87. ([#608](https://github.com/Devolutions/picky-rs/issues/608)) ([d8135471bc](https://github.com/Devolutions/picky-rs/commit/d8135471bca2e79032d9cbc5358371ca22e02d17))
+
+
+
 ## [[0.15.6](https://github.com/Devolutions/picky-rs/compare/picky-asn1-x509-v0.15.5...picky-asn1-x509-v0.15.6)] - 2026-10-26
 
 ### <!-- 6 -->Documentation

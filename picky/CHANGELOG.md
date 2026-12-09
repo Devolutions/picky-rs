@@ -6,6 +6,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [[7.0.0-rc.31](https://github.com/Devolutions/picky-rs/compare/picky-v7.0.0-rc.30...picky-v7.0.0-rc.31)] - 2026-12-09
+
+### <!-- 4 -->Bug Fixes
+
+- Reject Ed25519 and X25519 PKCS#8 imports when the embedded public key does not match the private key. ([#620](https://github.com/Devolutions/picky-rs/issues/620)) ([9b4b071b8d](https://github.com/Devolutions/picky-rs/commit/9b4b071b8d96a86644a1116d5090ceda4a9c023e))
+- [**breaking**] Reject RSA private keys with unbalanced primes when importing PKCS#1, PKCS#8, or OpenSSH keys or constructing a key from components. ([#601](https://github.com/Devolutions/picky-rs/issues/601)) ([9816dc5483](https://github.com/Devolutions/picky-rs/commit/9816dc5483709507898fe5d257386cb9eef8ce7c))
+- Return an error when constructing an RSA private key with a prime below 2. ([#601](https://github.com/Devolutions/picky-rs/issues/601)) ([9816dc5483](https://github.com/Devolutions/picky-rs/commit/9816dc5483709507898fe5d257386cb9eef8ce7c))
+
+### <!-- 7 -->Build
+
+- [**breaking**] Update to `rsa` 0.10, which addresses [RUSTSEC-2023-0071](https://rustsec.org/advisories/RUSTSEC-2023-0071) and changes the RustCrypto conversion targets to `rsa::PrivateKey` and `rsa::PublicKey`. ([#601](https://github.com/Devolutions/picky-rs/issues/601)) ([9816dc5483](https://github.com/Devolutions/picky-rs/commit/9816dc5483709507898fe5d257386cb9eef8ce7c))
+- Allow `rsa` to resolve stable `pkcs1` 0.8 by removing the prerelease pin. ([#601](https://github.com/Devolutions/picky-rs/issues/601)) ([9816dc5483](https://github.com/Devolutions/picky-rs/commit/9816dc5483709507898fe5d257386cb9eef8ce7c))
+- [**breaking**] Raise the minimum supported Rust version from 1.85 to 1.87. ([#601](https://github.com/Devolutions/picky-rs/issues/601)) ([9816dc5483](https://github.com/Devolutions/picky-rs/commit/9816dc5483709507898fe5d257386cb9eef8ce7c))
+
+
+
 ## [[7.0.0-rc.30](https://github.com/Devolutions/picky-rs/compare/picky-v7.0.0-rc.29...picky-v7.0.0-rc.30)] - 2026-12-01
 
 ### <!-- 4 -->Bug Fixes
