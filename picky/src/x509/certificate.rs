@@ -487,6 +487,7 @@ impl<'a, 'b, Chain: Iterator<Item = &'b Cert>> CertValidator<'a, 'b, Chain> {
         }
 
         check_critical_extensions(self.cert)?;
+        check_signature_algorithm_match(self.cert)?;
 
         if !inner.strictness.require_chain_check {
             return Ok(());
@@ -502,6 +503,7 @@ impl<'a, 'b, Chain: Iterator<Item = &'b Cert>> CertValidator<'a, 'b, Chain> {
 
         for (number_certs, parent_cert) in chain.enumerate() {
             check_critical_extensions(parent_cert)?;
+            check_signature_algorithm_match(parent_cert)?;
 
             // https://datatracker.ietf.org/doc/html/rfc5280#section-4.2.1.9
             // The cA boolean indicates whether the certified public key may be used
@@ -558,15 +560,6 @@ impl<'a, 'b, Chain: Iterator<Item = &'b Cert>> CertValidator<'a, 'b, Chain> {
             // check parent_cert is the parent of current_cert
             parent_cert.is_parent_of(current_cert)?;
 
-            // https://datatracker.ietf.org/doc/html/rfc5280#section-4.1.1.2
-            // Outer signatureAlgorithm MUST match tbsCertificate.signature.
-            if current_cert.details.signature_algorithm != current_cert.details.tbs_certificate.signature {
-                return Err(CertError::InvalidCertificate {
-                    source: Box::new(CertError::SignatureAlgorithmMismatch),
-                    id: current_cert.subject_name().to_string(),
-                });
-            }
-
             // validate current cert signature using parent public key
             let hash_type = SignatureAlgorithm::from_algorithm_identifier(&current_cert.details.signature_algorithm)
                 .map_err(|e| CertError::Signature { source: e })?;
@@ -595,26 +588,98 @@ impl<'a, 'b, Chain: Iterator<Item = &'b Cert>> CertValidator<'a, 'b, Chain> {
     }
 }
 
+fn check_signature_algorithm_match(cert: &Cert) -> Result<(), CertError> {
+    // https://datatracker.ietf.org/doc/html/rfc5280#section-4.1.1.2
+    // Outer signatureAlgorithm MUST match tbsCertificate.signature.
+    if cert.details.signature_algorithm != cert.details.tbs_certificate.signature {
+        return Err(CertError::InvalidCertificate {
+            source: Box::new(CertError::SignatureAlgorithmMismatch),
+            id: cert.subject_name().to_string(),
+        });
+    }
+    Ok(())
+}
+
+/// Validates a DER-encoded `certificatePolicies` extension per RFC 5280 Section 4.2.1.4:
+/// - Must be a non-empty `SEQUENCE OF PolicyInformation`.
+/// - If `policyQualifiers` is present, it must be non-empty and contain only the
+///   RFC 5280 standard qualifiers `id-qt-cps` (`1.3.6.1.5.5.7.2.1`, `IA5String`)
+///   or `id-qt-unotice` (`1.3.6.1.5.5.7.2.2`, `UserNotice` `SEQUENCE`).
+fn is_valid_certificate_policies(der: &[u8]) -> bool {
+    use picky_asn1::wrapper::{Asn1SequenceOf, Ia5StringAsn1, ObjectIdentifierAsn1};
+
+    const ID_QT_CPS: &str = "1.3.6.1.5.5.7.2.1";
+    const ID_QT_UNOTICE: &str = "1.3.6.1.5.5.7.2.2";
+
+    #[derive(Deserialize)]
+    struct PolicyQualifierInfo {
+        policy_qualifier_id: ObjectIdentifierAsn1,
+        qualifier: Asn1RawDer,
+    }
+
+    #[derive(Deserialize)]
+    struct PolicyInformation {
+        _policy_identifier: ObjectIdentifierAsn1,
+        #[serde(default)]
+        policy_qualifiers: Option<Asn1SequenceOf<PolicyQualifierInfo>>,
+    }
+
+    let Ok(policies) = picky_asn1_der::from_bytes::<Asn1SequenceOf<PolicyInformation>>(der) else {
+        return false;
+    };
+    if policies.0.is_empty() {
+        return false;
+    }
+
+    for policy in &policies.0 {
+        if let Some(qualifiers) = &policy.policy_qualifiers {
+            if qualifiers.0.is_empty() {
+                return false;
+            }
+            for qualifier in &qualifiers.0 {
+                let qid: String = (&qualifier.policy_qualifier_id.0).into();
+                match qid.as_str() {
+                    ID_QT_CPS => {
+                        if picky_asn1_der::from_bytes::<Ia5StringAsn1>(&qualifier.qualifier.0).is_err() {
+                            return false;
+                        }
+                    }
+                    ID_QT_UNOTICE => {
+                        if picky_asn1_der::from_bytes::<Asn1SequenceOf<Asn1RawDer>>(&qualifier.qualifier.0).is_err() {
+                            return false;
+                        }
+                    }
+                    _ => return false,
+                }
+            }
+        }
+    }
+
+    true
+}
+
 fn check_critical_extensions(cert: &Cert) -> Result<(), CertError> {
     // https://datatracker.ietf.org/doc/html/rfc5280#section-4.2
     // A certificate-using system MUST reject the certificate if it encounters
     // a critical extension it does not recognize or cannot process.
     //
     // CertificatePolicies (2.5.29.32, RFC 5280 Section 4.2.1.4) is permitted
-    // when no explicit policy set is enforced, as real-world Authenticode CAs
-    // (e.g. Microsoft Time-Stamp PCA 2010) mark it critical.
+    // when its DER structure and policy qualifiers are valid and recognized
+    // (real-world Authenticode CAs such as Microsoft Time-Stamp PCA 2010 mark it critical).
     const CERTIFICATE_POLICIES_OID: &str = "2.5.29.32";
 
     for ext in cert.extensions() {
-        if ext.critical() && matches!(ext.extn_value(), ExtensionView::Generic(_)) {
-            let oid: String = (&ext.extn_id().0).into();
-            if oid == CERTIFICATE_POLICIES_OID {
-                continue;
+        if ext.critical() {
+            if let ExtensionView::Generic(raw) = ext.extn_value() {
+                let oid: String = (&ext.extn_id().0).into();
+                if oid == CERTIFICATE_POLICIES_OID && is_valid_certificate_policies(&raw.0) {
+                    continue;
+                }
+                return Err(CertError::InvalidCertificate {
+                    source: Box::new(CertError::UnsupportedCriticalExtension { oid }),
+                    id: cert.subject_name().to_string(),
+                });
             }
-            return Err(CertError::InvalidCertificate {
-                source: Box::new(CertError::UnsupportedCriticalExtension { oid }),
-                id: cert.subject_name().to_string(),
-            });
         }
     }
     Ok(())
@@ -1858,7 +1923,7 @@ mod tests {
             .unwrap();
 
         let mut leaf = CertificateBuilder::new()
-            .validity(vf, vt)
+            .validity(vf.clone(), vt.clone())
             .subject(
                 DirectoryName::new_common_name("leaf.example"),
                 key.to_public_key().unwrap(),
@@ -1881,5 +1946,120 @@ mod tests {
             CertError::InvalidCertificate { source, .. }
                 if matches!(*source, CertError::SignatureAlgorithmMismatch)
         ));
+
+        // Mismatch must also be rejected when ignore_chain_check() is used.
+        let err = leaf
+            .verifier::<std::iter::Empty<&Cert>>()
+            .exact_date(&now)
+            .ignore_chain_check()
+            .verify()
+            .unwrap_err();
+        assert!(matches!(
+            err,
+            CertError::InvalidCertificate { source, .. }
+                if matches!(*source, CertError::SignatureAlgorithmMismatch)
+        ));
+
+        // Mismatch on the terminal parent certificate must also be rejected.
+        let mut bad_root = root;
+        bad_root.details.signature_algorithm = AlgorithmIdentifier::new_sha512_with_rsa_encryption();
+        let valid_leaf = CertificateBuilder::new()
+            .validity(vf, vt)
+            .subject(
+                DirectoryName::new_common_name("leaf.example"),
+                key.to_public_key().unwrap(),
+            )
+            .issuer_cert(&bad_root, &key)
+            .build()
+            .unwrap();
+        let err = valid_leaf
+            .verifier()
+            .exact_date(&now)
+            .chain([&bad_root].into_iter())
+            .verify()
+            .unwrap_err();
+        assert!(matches!(
+            err,
+            CertError::InvalidCertificate { source, .. }
+                if matches!(*source, CertError::SignatureAlgorithmMismatch)
+        ));
+    }
+
+    #[test]
+    fn critical_certificate_policies_validates_der_and_qualifiers() {
+        let key = PrivateKey::generate_rsa(2048).unwrap();
+        let vf = UtcDate::ymd(2025, 1, 1).unwrap();
+        let vt = UtcDate::ymd(2028, 1, 1).unwrap();
+        let now = UtcDate::ymd(2026, 6, 1).unwrap();
+
+        let make_cert_with_ext = |ext_der: &[u8]| {
+            let mut cert = CertificateBuilder::new()
+                .validity(vf.clone(), vt.clone())
+                .self_signed(DirectoryName::new_common_name("Policy Test"), &key)
+                .ca(true)
+                .build()
+                .unwrap();
+            let ext: Extension = picky_asn1_der::from_bytes(ext_der).unwrap();
+            cert.details.tbs_certificate.extensions.0.0.push(ext);
+            cert
+        };
+
+        // Critical CertificatePolicies (2.5.29.32) with malformed DER payload (0xFF 0x00) must be rejected.
+        let malformed_cp = make_cert_with_ext(&[
+            0x30, 0x0c, 0x06, 0x03, 0x55, 0x1d, 0x20, 0x01, 0x01, 0xff, 0x04, 0x02, 0xff, 0x00,
+        ]);
+        let err = malformed_cp
+            .verifier::<std::iter::Empty<&Cert>>()
+            .exact_date(&now)
+            .ignore_chain_check()
+            .verify()
+            .unwrap_err();
+        assert!(matches!(
+            err,
+            CertError::InvalidCertificate { source, .. }
+                if matches!(*source, CertError::UnsupportedCriticalExtension { ref oid } if oid == "2.5.29.32")
+        ));
+
+        // Critical CertificatePolicies (2.5.29.32) with empty SEQUENCE {} must be rejected (RFC 5280 §4.2.1.4 SIZE (1..MAX)).
+        let empty_cp = make_cert_with_ext(&[
+            0x30, 0x0c, 0x06, 0x03, 0x55, 0x1d, 0x20, 0x01, 0x01, 0xff, 0x04, 0x02, 0x30, 0x00,
+        ]);
+        assert!(
+            empty_cp
+                .verifier::<std::iter::Empty<&Cert>>()
+                .exact_date(&now)
+                .ignore_chain_check()
+                .verify()
+                .is_err()
+        );
+
+        // Critical CertificatePolicies (2.5.29.32) with valid anyPolicy (2.5.29.32.0) must be accepted.
+        let valid_cp = make_cert_with_ext(&[
+            0x30, 0x14, 0x06, 0x03, 0x55, 0x1d, 0x20, 0x01, 0x01, 0xff, 0x04, 0x0a, 0x30, 0x08, 0x30, 0x06, 0x06, 0x04,
+            0x55, 0x1d, 0x20, 0x00,
+        ]);
+        assert!(
+            valid_cp
+                .verifier::<std::iter::Empty<&Cert>>()
+                .exact_date(&now)
+                .ignore_chain_check()
+                .verify()
+                .is_ok()
+        );
+    }
+
+    #[test]
+    fn reject_malformed_key_usage_bit_string() {
+        // Empty BIT STRING (03 00) must fail decoding rather than panicking.
+        assert!(picky_asn1_der::from_bytes::<KeyUsage>(&[0x03, 0x00]).is_err());
+        // Empty content with non-zero unused bits (03 01 01) must fail.
+        assert!(picky_asn1_der::from_bytes::<KeyUsage>(&[0x03, 0x01, 0x01]).is_err());
+        // Unused bits > 7 (03 02 08 00) must fail.
+        assert!(picky_asn1_der::from_bytes::<KeyUsage>(&[0x03, 0x02, 0x08, 0x00]).is_err());
+        // Non-zero unused padding bit (03 02 03 04: 3 unused bits, bit 5 set in padding) must fail.
+        assert!(picky_asn1_der::from_bytes::<KeyUsage>(&[0x03, 0x02, 0x03, 0x04]).is_err());
+        // Valid KeyUsage with 5 meaningful bits (03 02 03 F8): bit 5 (keyCertSign) is out of range -> false.
+        let ku = picky_asn1_der::from_bytes::<KeyUsage>(&[0x03, 0x02, 0x03, 0xF8]).unwrap();
+        assert!(!ku.key_cert_sign());
     }
 }

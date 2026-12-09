@@ -741,42 +741,51 @@ impl<'a> AuthenticodeValidator<'a> {
         } else {
             Default::default()
         };
-        let cert_validator = signing_certificate.verifier();
-        let cert_validator = self.h_apply_dates(&cert_validator);
-
         let inner = self.inner.borrow();
 
-        let result = if inner.strictness.require_chain_check {
-            // Authenticode has the signer certificate and any intermediate certificates,
-            // but typically does not contain the root
-            cert_validator.chain_should_contains_root_certificate(false);
-            let verify_up_to = |root| cert_validator.chain(path.iter().copied().chain(root)).verify();
-
-            #[cfg(feature = "ctl")]
-            let trusted_roots = inner.trusted_roots;
-            #[cfg(not(feature = "ctl"))]
-            let trusted_roots: &[Cert] = &[];
-
-            if roots.is_empty() {
-                verify_up_to(None)
+        let verify_signing = |ignore_not_after: bool| -> Result<(), CertError> {
+            let cert_validator = signing_certificate.verifier();
+            let cert_validator = self.h_apply_dates(&cert_validator);
+            let cert_validator = if ignore_not_after {
+                cert_validator.ignore_not_after_check()
             } else {
-                // Embedded roots can be same-name reissues that are all equally untrusted,
-                // so the path holds if any embedded or provided root completes it.
-                let mut attempts = roots
-                    .iter()
-                    .copied()
-                    .chain(trusted_roots)
-                    .map(|root| verify_up_to(Some(root)));
-                let first = attempts.next().expect("roots is not empty");
-                if first.is_err() && attempts.any(|result| result.is_ok()) {
-                    Ok(())
+                cert_validator
+            };
+
+            if inner.strictness.require_chain_check {
+                // Authenticode has the signer certificate and any intermediate certificates,
+                // but typically does not contain the root
+                cert_validator.chain_should_contains_root_certificate(false);
+                let verify_up_to = |root| cert_validator.chain(path.iter().copied().chain(root)).verify();
+
+                #[cfg(feature = "ctl")]
+                let trusted_roots = inner.trusted_roots;
+                #[cfg(not(feature = "ctl"))]
+                let trusted_roots: &[Cert] = &[];
+
+                if roots.is_empty() {
+                    verify_up_to(None)
                 } else {
-                    first
+                    // Embedded roots can be same-name reissues that are all equally untrusted,
+                    // so the path holds if any embedded or provided root completes it.
+                    let mut attempts = roots
+                        .iter()
+                        .copied()
+                        .chain(trusted_roots)
+                        .map(|root| verify_up_to(Some(root)));
+                    let first = attempts.next().expect("roots is not empty");
+                    if first.is_err() && attempts.any(|result| result.is_ok()) {
+                        Ok(())
+                    } else {
+                        first
+                    }
                 }
+            } else {
+                cert_validator.ignore_chain_check().verify()
             }
-        } else {
-            cert_validator.ignore_chain_check().verify()
         };
+
+        let result = verify_signing(false);
 
         match result {
             Ok(()) => Ok(inner.strictness.require_chain_check),
@@ -814,6 +823,7 @@ impl<'a> AuthenticodeValidator<'a> {
                         };
 
                         if check_if_kp_time_stamping_present(certificates) && !kp_lifetime_signing_is_present {
+                            verify_signing(true).map_err(AuthenticodeError::CertError)?;
                             return Ok(false);
                         }
 
@@ -876,6 +886,7 @@ impl<'a> AuthenticodeValidator<'a> {
                                             }
                                         }
 
+                                        verify_signing(true).map_err(AuthenticodeError::CertError)?;
                                         return Ok(false);
                                     }
                                 }
