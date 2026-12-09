@@ -6,6 +6,29 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [[0.13.3](https://github.com/Devolutions/picky-rs/compare/picky-krb-v0.13.2...picky-krb-v0.13.3)] - 2026-12-09
+
+### <!-- 7 -->Build
+
+- Move to rsa 0.10.0 and pkcs1 0.8.0 ([#601](https://github.com/Devolutions/picky-rs/issues/601)) ([9816dc5483](https://github.com/Devolutions/picky-rs/commit/9816dc5483709507898fe5d257386cb9eef8ce7c)) 
+
+  Moves picky and picky-crypto-rustcrypto from the exact `rsa =
+  "=0.10.0-rc.18"` / `pkcs1 = "=0.8.0-rc.4"` pins to `0.10` / `0.8`. rsa
+  0.10.0 is the first release outside
+  [RUSTSEC-2023-0071](https://rustsec.org/advisories/RUSTSEC-2023-0071).
+  Based on #598.
+  
+  - `picky-crypto` contract, section 7: RSA decryption may use implicit
+  rejection for PKCS#1 v1.5 and may skip the OAEP leading-octet check, as
+  rsa 0.10.0 does.
+  - Minimum Rust version 1.87 for picky, picky-krb and
+  picky-crypto-rustcrypto, required by rsa 0.10.0 and crypto-bigint
+  0.7.11.
+  
+  ---------
+
+
+
 ## [[0.13.2](https://github.com/Devolutions/picky-rs/compare/picky-krb-v0.13.1...picky-krb-v0.13.2)] - 2026-12-01
 
 ### <!-- 1 -->Features

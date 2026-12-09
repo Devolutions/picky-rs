@@ -6,6 +6,51 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [[7.0.0-rc.31](https://github.com/Devolutions/picky-rs/compare/picky-v7.0.0-rc.30...picky-v7.0.0-rc.31)] - 2026-12-09
+
+### <!-- 4 -->Bug Fixes
+
+- Reject mismatched Ed PKCS#8 public keys ([#620](https://github.com/Devolutions/picky-rs/issues/620)) ([9b4b071b8d](https://github.com/Devolutions/picky-rs/commit/9b4b071b8d96a86644a1116d5090ceda4a9c023e)) 
+
+### <!-- 7 -->Build
+
+- Move to rsa 0.10.0 and pkcs1 0.8.0 ([#601](https://github.com/Devolutions/picky-rs/issues/601)) ([9816dc5483](https://github.com/Devolutions/picky-rs/commit/9816dc5483709507898fe5d257386cb9eef8ce7c)) 
+
+  Moves picky and picky-crypto-rustcrypto from the exact `rsa =
+  "=0.10.0-rc.18"` / `pkcs1 = "=0.8.0-rc.4"` pins to `0.10` / `0.8`. rsa
+  0.10.0 is the first release outside
+  [RUSTSEC-2023-0071](https://rustsec.org/advisories/RUSTSEC-2023-0071).
+  Based on #598.
+  
+  - `picky-crypto` contract, section 7: RSA decryption may use implicit
+  rejection for PKCS#1 v1.5 and may skip the OAEP leading-octet check, as
+  rsa 0.10.0 does.
+  - Minimum Rust version 1.87 for picky, picky-krb and
+  picky-crypto-rustcrypto, required by rsa 0.10.0 and crypto-bigint
+  0.7.11.
+  
+  ---------
+
+- [**breaking**] Check MSRV on fresh resolution and pin Rust 1.89 ([#608](https://github.com/Devolutions/picky-rs/issues/608)) ([d8135471bc](https://github.com/Devolutions/picky-rs/commit/d8135471bca2e79032d9cbc5358371ca22e02d17)) 
+
+  Every crypto-bigint 0.7 release that builds on Rust 1.85 is yanked. The
+  MSRV jobs still passed because they built against the committed lock,
+  which held the yanked 0.7.5, and checked only default features. They now
+  generate a fresh MSRV-aware lock and check all features, so release PRs
+  can keep updating every dependency while MSRV regressions still surface.
+  picky-krb is now checked as well.
+  
+  picky-asn1-x509 now declares Rust 1.87, since its `legacy` feature pulls
+  in crypto-bigint.
+  
+  Both lock files are refreshed to the latest versions. aes 0.9.4 and uuid
+  1.29.3 need Rust 1.89, so the pinned toolchain moves from 1.88 to 1.89.
+  The new 1.89 lints are fixed in picky and picky-crypto-testsuite, and
+  the contract module expects rustdoc's redundant explicit link lint,
+  since CONTRACT.md is frozen.
+
+
+
 ## [[7.0.0-rc.30](https://github.com/Devolutions/picky-rs/compare/picky-v7.0.0-rc.29...picky-v7.0.0-rc.30)] - 2026-12-01
 
 ### <!-- 4 -->Bug Fixes

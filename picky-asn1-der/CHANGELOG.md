@@ -6,6 +6,37 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [[0.5.9](https://github.com/Devolutions/picky-rs/compare/picky-asn1-der-v0.5.8...picky-asn1-der-v0.5.9)] - 2026-12-09
+
+### <!-- 4 -->Bug Fixes
+
+- Use implicit [1] tag for publicKey ([#617](https://github.com/Devolutions/picky-rs/issues/617)) ([941eb8a2de](https://github.com/Devolutions/picky-rs/commit/941eb8a2de05fcf6183ccea2a7596a9431d40714)) 
+
+  RFC 5958 §2 and RFC 8410 §7 define `OneAsymmetricKey.publicKey` as `[1]
+  IMPLICIT PublicKey OPTIONAL` (`0x81`), whereas `PrivateKeyInfo`
+  previously serialized `ExplicitContextTag1` and emitted `[1] EXPLICIT`
+  (`0xA1`).
+  
+  Serialize `PrivateKeyInfo::public_key` with a field-level
+  `serialize_with` helper using `ImplicitContextTag1` (`0x81`) while
+  keeping the public field type and derived Serde struct representation
+  unchanged for backwards compatibility. Accept both `[1] IMPLICIT`
+  (`0x81`) and legacy `[1] EXPLICIT` (`0xA1`) during deserialization,
+  reject `v1(0)` keys that carry `publicKey` per RFC 5958 §2 (previously
+  accepted on decode), validate decoded `publicKey` `BIT STRING` contents
+  per ITU-T X.690 §8.6 and §11.2, and consume skipped `[0]` `attributes`
+  with `de::IgnoredAny` so a following `publicKey` is not dropped.
+  
+  Also harden `picky-asn1-der`'s `Deserializer` so all sequence-scoped
+  read and lookahead helpers stop at the enclosing `SEQUENCE` boundary,
+  and `deserialize_ignored_any` enforces `max_len` while discarding
+  skipped bytes through a fixed stack buffer rather than resizing
+  `self.buf` to an untrusted declared length.
+
+- Reject mismatched Ed PKCS#8 public keys ([#620](https://github.com/Devolutions/picky-rs/issues/620)) ([9b4b071b8d](https://github.com/Devolutions/picky-rs/commit/9b4b071b8d96a86644a1116d5090ceda4a9c023e)) 
+
+
+
 ## [[0.5.8](https://github.com/Devolutions/picky-rs/compare/picky-asn1-der-v0.5.7...picky-asn1-der-v0.5.8)] - 2026-12-01
 
 ### <!-- 4 -->Bug Fixes
