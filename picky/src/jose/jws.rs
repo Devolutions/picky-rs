@@ -389,11 +389,14 @@ impl<'repr> RawJws<'repr> {
 
     /// Verifies signature and returns a verified `Jws` structure.
     pub fn verify(self, public_key: &PublicKey) -> Result<Jws, JwsError> {
-        if self.header.additional.contains_key("crit") {
+        // Re-decode from the signed compact representation so mutations to `self.header`
+        // cannot bypass critical header checks or alter the returned verified `Jws`.
+        let decoded = decode_impl(self.compact_repr)?;
+        if decoded.header.additional.contains_key("crit") {
             return Err(JwsError::UnsupportedCriticalHeader);
         }
-        verify_signature(&self.compact_repr, public_key, self.header.alg)?;
-        Ok(self.discard_signature())
+        verify_signature(&decoded.compact_repr, public_key, decoded.header.alg)?;
+        Ok(decoded.discard_signature())
     }
 
     /// Discards the signature without verifying it and hands a `Jws` structure.
@@ -682,6 +685,12 @@ mod tests {
         let token = format!("{header_b64}.aGVsbG8.AAAA");
 
         let err = Jws::decode(&token, &public_key).unwrap_err();
+        assert!(matches!(err, JwsError::UnsupportedCriticalHeader));
+
+        // Mutating RawJws.header before verify() must not bypass the crit check.
+        let mut raw = RawJws::decode(&token).unwrap();
+        raw.header.additional.remove("crit");
+        let err = raw.verify(&public_key).unwrap_err();
         assert!(matches!(err, JwsError::UnsupportedCriticalHeader));
     }
 }

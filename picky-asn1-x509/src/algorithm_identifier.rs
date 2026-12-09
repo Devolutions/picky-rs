@@ -378,11 +378,10 @@ impl<'de> de::Deserialize<'de> for AlgorithmIdentifier {
                     | oids::ID_RSASSA_PKCS1_V1_5_WITH_SHA3_256
                     | oids::ID_RSASSA_PKCS1_V1_5_WITH_SHA3_384
                     | oids::ID_RSASSA_PKCS1_V1_5_WITH_SHA3_512 => {
-                        // Try to deserialize next element in sequence.
-                        // Error is ignored because some implementations just leave no parameter at all for
-                        // RSA encryption (ie: rsa-export-0.1.1 crate) but we still want to be able
-                        // to parse their output.
-                        let _ = seq.next_element::<()>();
+                        // Some implementations omit the NULL parameter for RSA algorithms
+                        // (e.g. rsa-export-0.1.1), so `Ok(None)` is accepted, while a present
+                        // but malformed/non-NULL parameter returns an error.
+                        let _ = seq.next_element::<()>()?;
                         AlgorithmIdentifierParameters::Null
                     }
                     oids::RSASSA_PSS => AlgorithmIdentifierParameters::RsassaPss(seq_next_element!(
@@ -1374,5 +1373,26 @@ mod tests {
         ];
         let mldsa = AlgorithmIdentifier::new_mldsa_87();
         check_serde!(mldsa: AlgorithmIdentifier in expected);
+    }
+
+    #[test]
+    fn rsa_algorithm_identifier_rejects_malformed_parameters() {
+        // Valid sha256WithRSAEncryption with omitted parameters (legacy compatibility).
+        let omitted_params = [
+            0x30, 0x0B, 0x06, 0x09, 0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x01, 0x0B,
+        ];
+        assert!(picky_asn1_der::from_bytes::<AlgorithmIdentifier>(&omitted_params).is_ok());
+
+        // Malformed sha256WithRSAEncryption with non-empty NULL (05 01 00) must be rejected.
+        let malformed_null = [
+            0x30, 0x0E, 0x06, 0x09, 0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x01, 0x0B, 0x05, 0x01, 0x00,
+        ];
+        assert!(picky_asn1_der::from_bytes::<AlgorithmIdentifier>(&malformed_null).is_err());
+
+        // Malformed sha256WithRSAEncryption with INTEGER parameter (02 01 00) must be rejected.
+        let non_null_param = [
+            0x30, 0x0E, 0x06, 0x09, 0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x01, 0x0B, 0x02, 0x01, 0x00,
+        ];
+        assert!(picky_asn1_der::from_bytes::<AlgorithmIdentifier>(&non_null_param).is_err());
     }
 }
