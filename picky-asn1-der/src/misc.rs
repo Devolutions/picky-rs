@@ -1,6 +1,7 @@
 use crate::Asn1DerError;
 use std::io::{self, Read, Write};
 use std::mem::size_of;
+use zeroize::{Zeroize, Zeroizing};
 
 /// The byte size of an `usize`
 const USIZE_LEN: usize = size_of::<usize>();
@@ -36,8 +37,8 @@ impl<T: Write> WriteExt for T {
 
 const PEEKED_BUFFER_SIZE: usize = 10;
 
-#[derive(Debug, Clone, Copy)]
-pub struct PeekedContent {
+#[derive(Debug)]
+struct PeekedContent {
     len: usize,
     buffer: [u8; PEEKED_BUFFER_SIZE],
 }
@@ -49,19 +50,13 @@ impl PeekedContent {
             buffer: [0; PEEKED_BUFFER_SIZE],
         }
     }
+}
 
-    pub fn take(&mut self) -> Self {
-        let mut val = Self::new();
-        std::mem::swap(&mut val, self);
-        val
-    }
-
-    pub fn len(&self) -> usize {
-        self.len
-    }
-
-    pub fn as_slice(&self) -> &[u8] {
-        &self.buffer[..self.len]
+impl Drop for PeekedContent {
+    fn drop(&mut self) {
+        // UNTESTED: wipe the lookahead buffer on drop so peeked secret bytes do not linger in memory.
+        // No test can observe stack or freed memory after drop; keep `zeroize()` in `PeekedContent::drop`.
+        self.buffer.zeroize();
     }
 }
 
@@ -96,16 +91,15 @@ impl<R: Read> PeekableReader<R> {
     /// Peeks up to `max_bytes` bytes (capped at `PEEKED_BUFFER_SIZE`) without advancing `pos`.
     ///
     /// Successive calls with the same bound return the same bytes.
-    pub fn peek_buffer_bounded(&mut self, max_bytes: usize) -> io::Result<PeekedContent> {
+    pub fn peek_buffer_bounded(&mut self, max_bytes: usize) -> io::Result<&[u8]> {
         let target = max_bytes.min(PEEKED_BUFFER_SIZE);
         if self.peeked.len < target {
             let n = self.reader.read(&mut self.peeked.buffer[self.peeked.len..target])?;
             self.peeked.len += n;
         }
 
-        let mut content = self.peeked;
-        content.len = content.len.min(target);
-        Ok(content)
+        let visible = self.peeked.len.min(target);
+        Ok(&self.peeked.buffer[..visible])
     }
 
     /// The current position (amount of bytes read)
@@ -117,27 +111,25 @@ impl<R: Read> Read for PeekableReader<R> {
     fn read(&mut self, mut buf: &mut [u8]) -> io::Result<usize> {
         let mut read = 0;
 
-        let peeked = self.peeked.take();
-        let new_start_index = if buf.len() <= peeked.len {
-            buf.copy_from_slice(&peeked.buffer[..buf.len()]);
+        if 0 < self.peeked.len && !buf.is_empty() {
+            let from_peeked = buf.len().min(self.peeked.len);
+            buf[..from_peeked].copy_from_slice(&self.peeked.buffer[..from_peeked]);
 
-            // keep remaining peeked bytes
-            let remaining_bytes = peeked.len - buf.len();
-            if remaining_bytes > 0 {
-                self.peeked.buffer[..remaining_bytes].copy_from_slice(&peeked.buffer[buf.len()..peeked.len]);
-                self.peeked.len = remaining_bytes;
+            let remaining = self.peeked.len - from_peeked;
+            if 0 < remaining {
+                self.peeked.buffer.copy_within(from_peeked..self.peeked.len, 0);
             }
+            self.peeked.buffer[remaining..self.peeked.len].zeroize();
+            self.peeked.len = remaining;
 
-            buf.len()
-        } else {
-            buf[..peeked.len].copy_from_slice(&peeked.buffer[..peeked.len]);
-            peeked.len
-        };
-        read += new_start_index;
-        buf = &mut buf[new_start_index..];
+            read += from_peeked;
+            buf = &mut buf[from_peeked..];
+        }
 
         // Read remaining bytes
-        read += self.reader.read(buf)?;
+        if !buf.is_empty() {
+            read += self.reader.read(buf)?;
+        }
 
         self.pos += read;
 
@@ -155,14 +147,16 @@ impl Length {
             n @ 128..=255 => {
                 // Deserialize the amount of length bytes
                 let len = n as usize & 127;
-                if len > USIZE_LEN {
+                if USIZE_LEN < len {
                     return Err(Asn1DerError::UnsupportedValue);
                 }
 
                 // Deserialize value
-                let mut num = [0; USIZE_LEN];
+                let mut num = Zeroizing::new([0u8; USIZE_LEN]);
                 reader.read_exact(&mut num[USIZE_LEN - len..])?;
-                usize::from_be_bytes(num)
+                num[USIZE_LEN - len..]
+                    .iter()
+                    .fold(0usize, |acc, &byte| (acc << 8) | usize::from(byte))
             }
             n => n as usize,
         })

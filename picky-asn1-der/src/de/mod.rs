@@ -17,6 +17,7 @@ use picky_asn1::wrapper::*;
 use serde::Deserialize;
 use serde::de::Visitor;
 use std::io::{Cursor, Read};
+use zeroize::{Zeroize, Zeroizing};
 
 const DEFAULT_MAX_LEN: usize = 10240;
 
@@ -57,6 +58,12 @@ pub struct Deserializer<'de> {
     end_pos: Option<usize>,
 }
 
+impl Drop for Deserializer<'_> {
+    fn drop(&mut self) {
+        self.zeroize_buf();
+    }
+}
+
 impl<'de> Deserializer<'de> {
     /// Creates a new deserializer over `bytes`
     pub fn new_from_bytes(bytes: &'de [u8]) -> Self {
@@ -73,6 +80,20 @@ impl<'de> Deserializer<'de> {
             max_len,
             end_pos: None,
         }
+    }
+
+    fn zeroize_buf(&mut self) {
+        // UNTESTED: wipe the entire scratch allocation before reallocation or drop so decoded secret key bytes do not linger on the heap.
+        // No test can observe freed heap memory after reallocation or drop; keep resizing to capacity before calling `zeroize`.
+        self.buf.resize(self.buf.capacity(), 0);
+        self.buf.as_mut_slice().zeroize();
+    }
+
+    fn resize_buf(&mut self, len: usize) {
+        if self.buf.capacity() < len {
+            self.zeroize_buf();
+        }
+        self.buf.resize(len, 0);
     }
 
     fn remaining_in_sequence(&self) -> Option<usize> {
@@ -100,11 +121,6 @@ impl<'de> Deserializer<'de> {
         Ok(self.reader.read_one()?)
     }
 
-    fn h_peek_buffer(&mut self) -> Result<crate::misc::PeekedContent> {
-        let max_bytes = self.remaining_in_sequence().unwrap_or(usize::MAX);
-        Ok(self.reader.peek_buffer_bounded(max_bytes)?)
-    }
-
     /// Reads tag and length of the next DER object without reading past any enclosing sequence.
     fn h_next_tag_len(&mut self) -> Result<(Tag, usize)> {
         let limit = self
@@ -116,22 +132,64 @@ impl<'de> Deserializer<'de> {
         Ok((tag, len))
     }
 
+    /// Reads the next DER TLV verbatim into `self.buf` without peeking past its header or payload.
+    fn h_read_raw_der_object(&mut self) -> Result<Tag> {
+        let max_len = self.h_max_payload_len();
+        if max_len < 2 {
+            return Err(Asn1DerError::TruncatedData);
+        }
+
+        let tag_byte = self.h_read_one()?;
+        let first_len = self.h_read_one()?;
+
+        let mut header = Zeroizing::new([0u8; 2 + std::mem::size_of::<usize>()]);
+        header[0] = tag_byte;
+        header[1] = first_len;
+
+        let (header_len, msg_len) = if first_len < 128 {
+            (2, usize::from(first_len))
+        } else {
+            let num_len_bytes = usize::from(first_len & 0x7f);
+            if std::mem::size_of::<usize>() < num_len_bytes {
+                return Err(Asn1DerError::UnsupportedValue);
+            }
+            if max_len < 2 + num_len_bytes {
+                return Err(Asn1DerError::TruncatedData);
+            }
+            self.reader.read_exact(&mut header[2..2 + num_len_bytes])?;
+
+            let msg_len = header[2..2 + num_len_bytes]
+                .iter()
+                .fold(0usize, |acc, &byte| (acc << 8) | usize::from(byte));
+            (2 + num_len_bytes, msg_len)
+        };
+
+        let total_len = header_len.checked_add(msg_len).ok_or(Asn1DerError::TruncatedData)?;
+        let tag = Tag::from(tag_byte);
+        debug_log!("object read: {} (len = {})", tag, total_len);
+
+        if max_len < total_len {
+            debug_log!("TRUNCATED DATA (invalid len: found {}, max is {})", total_len, max_len);
+            return Err(Asn1DerError::TruncatedData);
+        }
+
+        self.resize_buf(total_len);
+        self.buf[..header_len].copy_from_slice(&header[..header_len]);
+        self.reader.read_exact(&mut self.buf[header_len..])?;
+
+        debug_log!("object buffer: {:02X?}", self.buf);
+
+        Ok(tag)
+    }
+
     /// Reads the next DER object into `self.buf` and returns the tag.
     fn h_next_object(&mut self) -> Result<Tag> {
+        let raw_der = std::mem::take(&mut self.raw_der);
         let (tag, len) = match self.h_decapsulate()? {
             Some((tag, len)) if tag.is_primitive() && !tag.is_universal() => (tag, len),
             _ => {
-                if self.raw_der {
-                    self.raw_der = false;
-                    let peeked = self.h_peek_buffer()?;
-                    if peeked.len() < 2 {
-                        return Err(Asn1DerError::TruncatedData);
-                    }
-                    let slice = peeked.as_slice();
-                    let msg_len = Length::deserialized(&mut Cursor::new(&slice[1..]))?;
-                    let header_len = Length::encoded_len(msg_len) + 1;
-                    let total_len = header_len.checked_add(msg_len).ok_or(Asn1DerError::TruncatedData)?;
-                    (Tag::from(slice[0]), total_len)
+                if raw_der {
+                    return self.h_read_raw_der_object();
                 } else {
                     self.h_next_tag_len()?
                 }
@@ -146,7 +204,7 @@ impl<'de> Deserializer<'de> {
             return Err(Asn1DerError::TruncatedData);
         }
 
-        self.buf.resize(len, 0);
+        self.resize_buf(len);
         self.reader.read_exact(self.buf.as_mut_slice())?;
 
         debug_log!("object buffer: {:02X?}", self.buf);
@@ -159,8 +217,8 @@ impl<'de> Deserializer<'de> {
         if self.encapsulator_tag_stack.is_empty() {
             Ok(Tag::from(self.h_peek_one()?))
         } else {
-            let peeked = self.h_peek_buffer()?;
-            let slice = peeked.as_slice();
+            let max_bytes = self.remaining_in_sequence().unwrap_or(usize::MAX);
+            let slice = self.reader.peek_buffer_bounded(max_bytes)?;
             let mut cursor = 0;
             for encapsulator_tag in self
                 .encapsulator_tag_stack
@@ -523,7 +581,7 @@ impl<'de> serde::de::Deserializer<'de> for &mut Deserializer<'de> {
                     if self.remaining_in_sequence().is_some_and(|remaining| remaining < 2) {
                         return Err(Asn1DerError::TruncatedData);
                     }
-                    self.buf.resize(2, 0);
+                    self.resize_buf(2);
                     self.reader.read_exact(&mut self.buf)?;
                     return visitor.visit_bytes(&self.buf);
                 }
@@ -539,20 +597,22 @@ impl<'de> serde::de::Deserializer<'de> for &mut Deserializer<'de> {
 
     fn deserialize_byte_buf<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value> {
         debug_log!("deserialize_byte_buf");
-        match self.h_peek_object()? {
-            Tag::OCTET_STRING => {}
-            Tag::BIT_STRING => {}
-            Tag::INTEGER => {}
-            Tag::UTF8_STRING => {}
-            Tag::BMP_STRING => {}
-            Tag::PRINTABLE_STRING => {}
-            Tag::NUMERIC_STRING => {}
-            Tag::IA5_STRING => {}
-            Tag::GENERAL_STRING => {}
-            tag if (tag.is_primitive() && !tag.is_universal()) || self.raw_der => {}
-            _tag => {
-                debug_log!("deserialize_byte_buf: INVALID (found {})", _tag);
-                return Err(Asn1DerError::InvalidData);
+        if !self.raw_der {
+            match self.h_peek_object()? {
+                Tag::OCTET_STRING => {}
+                Tag::BIT_STRING => {}
+                Tag::INTEGER => {}
+                Tag::UTF8_STRING => {}
+                Tag::BMP_STRING => {}
+                Tag::PRINTABLE_STRING => {}
+                Tag::NUMERIC_STRING => {}
+                Tag::IA5_STRING => {}
+                Tag::GENERAL_STRING => {}
+                tag if tag.is_primitive() && !tag.is_universal() => {}
+                _tag => {
+                    debug_log!("deserialize_byte_buf: INVALID (found {})", _tag);
+                    return Err(Asn1DerError::InvalidData);
+                }
             }
         }
         self.h_next_object()?;
@@ -694,12 +754,12 @@ impl<'de> serde::de::Deserializer<'de> for &mut Deserializer<'de> {
         visitor: V,
     ) -> Result<V::Value> {
         debug_log!("deserialize_enum: deserialize sequence as choice");
-        let peeked = self.h_peek_buffer()?;
-        if peeked.len() < 2 {
+        let max_bytes = self.remaining_in_sequence().unwrap_or(usize::MAX);
+        let slice = self.reader.peek_buffer_bounded(max_bytes)?;
+        if slice.len() < 2 {
             debug_log!("TRUNCATED DATA (couldn't read length)");
             return Err(Asn1DerError::TruncatedData);
         }
-        let slice = peeked.as_slice();
         let payload_len = Length::deserialized(&mut Cursor::new(&slice[1..]))?;
         let header_len = 1 + Length::encoded_len(payload_len);
         let len = header_len.checked_add(payload_len).ok_or(Asn1DerError::TruncatedData)?;
@@ -729,13 +789,16 @@ impl<'de> serde::de::Deserializer<'de> for &mut Deserializer<'de> {
             return Err(Asn1DerError::TruncatedData);
         }
 
-        let mut discard = [0u8; 256];
+        // UNTESTED: the discard buffer is wrapped in `Zeroizing` so skipped secret key material is wiped on success, error, or unwind.
+        // No test can reliably observe stack memory after drop; keep `Zeroizing::new` around the discard buffer.
+        let mut discard = Zeroizing::new([0u8; 256]);
         let mut remaining = len;
         while remaining != 0 {
             let chunk = remaining.min(discard.len());
             self.reader.read_exact(&mut discard[..chunk])?;
             remaining -= chunk;
         }
+        drop(discard);
 
         visitor.visit_unit()
     }

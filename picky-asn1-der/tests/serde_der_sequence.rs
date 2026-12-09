@@ -317,3 +317,51 @@ fn ignored_any_skips_multi_chunk_element_in_sequence() {
         from_bytes(&der).expect("sequence with multi-chunk ignored element");
     assert_eq!(trailing, 42);
 }
+
+#[test]
+fn raw_der_consumes_exact_non_minimal_length_header_in_sequence() {
+    let der = [
+        0x30, 0x06, // SEQUENCE (6 bytes)
+        0x05, 0x81, 0x00, // NULL with non-minimal 2-byte length encoding
+        0x02, 0x01, 0x2A, // INTEGER 42
+    ];
+
+    // oracle: spec ITU-T X.690 §8.1.3.5
+    let (raw, trailing): (picky_asn1_der::Asn1RawDer, u8) =
+        from_bytes(&der).expect("sequence with non-minimal length raw DER element");
+    assert_eq!(raw.0, vec![0x05, 0x81, 0x00]);
+    assert_eq!(trailing, 42);
+}
+
+#[test]
+fn raw_der_does_not_read_past_tlv_from_reader() {
+    let mut cursor = std::io::Cursor::new([0x30u8, 0x00, 0x04, 0x22, 0x04, 0x20, 0xAA, 0xBB, 0xCC, 0xDD]);
+
+    // oracle: spec ITU-T X.690 §8.1.3
+    let raw: picky_asn1_der::Asn1RawDer = picky_asn1_der::from_reader(&mut cursor).expect("empty SEQUENCE raw DER");
+    assert_eq!(raw.0, vec![0x30, 0x00]);
+    // oracle: mutant raw DER read stops at the TLV boundary without reading subsequent bytes
+    assert_eq!(
+        cursor.position(),
+        2,
+        "raw DER read must stop at the TLV boundary without reading subsequent bytes from the reader"
+    );
+}
+
+#[test]
+fn wrapped_raw_der_does_not_read_past_tlv_from_reader() {
+    let mut cursor = std::io::Cursor::new([0xA0u8, 0x02, 0x30, 0x00, 0x02, 0x01, 0x2A]);
+
+    // oracle: spec ITU-T X.690 §8.1.3
+    let wrapped: picky_asn1::wrapper::ExplicitContextTag0<picky_asn1_der::Asn1RawDer> =
+        picky_asn1_der::from_reader(&mut cursor).expect("explicitly wrapped empty SEQUENCE raw DER");
+    assert_eq!(wrapped.0.0, vec![0x30, 0x00]);
+    // oracle: mutant wrapped raw DER read stops at the TLV boundary without consuming the following message
+    assert_eq!(
+        cursor.position(),
+        4,
+        "wrapped raw DER read must stop at the TLV boundary without reading subsequent bytes from the reader"
+    );
+    let next_value: u8 = picky_asn1_der::from_reader(&mut cursor).expect("following INTEGER on reader");
+    assert_eq!(next_value, 42);
+}

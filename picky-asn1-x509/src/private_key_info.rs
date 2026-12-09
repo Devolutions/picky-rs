@@ -1,12 +1,10 @@
 use crate::{AlgorithmIdentifier, AlgorithmIdentifierParameters, EcParameters, EncapsulatedEcPoint, oids};
 
-use picky_asn1::tag::TagPeeker;
+use picky_asn1::tag::{Tag, TagPeeker};
 use picky_asn1::wrapper::{
     BitStringAsn1, ExplicitContextTag0, ExplicitContextTag1, ImplicitContextTag1, IntegerAsn1, ObjectIdentifierAsn1,
     OctetStringAsn1, OctetStringAsn1Container, Optional,
 };
-#[cfg(not(feature = "legacy"))]
-use serde::Deserialize;
 use serde::{Serialize, de, ser};
 #[cfg(feature = "zeroize")]
 use zeroize::Zeroize;
@@ -14,6 +12,7 @@ use zeroize::Zeroize;
 use oid::ObjectIdentifier;
 use picky_asn1::Asn1Type;
 use picky_asn1::bit_string::BitString;
+use picky_asn1_der::Asn1RawDer;
 use std::fmt;
 
 /// When `PrivateKeyInfo` have this version specified, it should not have `public_key` field set.
@@ -243,23 +242,78 @@ impl<'de> de::Deserialize<'de> for PrivateKeyInfo {
                     ));
                 }
 
+                // Decode the outer AlgorithmIdentifier TLV first so unread bytes inside its SEQUENCE cannot spill into privateKey or outer fields.
+                let raw_algorithm: Asn1RawDer = seq_next_element!(seq, PrivateKeyInfo, "private key algorithm");
+                #[cfg(feature = "zeroize")]
+                let raw_algorithm = zeroize::Zeroizing::new(raw_algorithm.0);
+                #[cfg(not(feature = "zeroize"))]
+                let raw_algorithm = raw_algorithm.0;
                 let private_key_algorithm: AlgorithmIdentifier =
-                    seq_next_element!(seq, PrivateKeyInfo, "private key algorithm");
+                    deserialize_exact_der(&raw_algorithm, Tag::SEQUENCE, "expected AlgorithmIdentifier SEQUENCE")?;
 
-                let private_key = if private_key_algorithm.is_a(oids::rsa_encryption()) {
-                    PrivateKeyValue::Rsa(seq_next_element!(seq, PrivateKeyInfo, "rsa oid"))
+                enum PrivateKeyKind {
+                    Rsa,
+                    Ec,
+                    Ed,
+                }
+
+                let private_key_kind = if private_key_algorithm.is_a(oids::rsa_encryption()) {
+                    PrivateKeyKind::Rsa
                 } else if matches!(private_key_algorithm.parameters(), AlgorithmIdentifierParameters::Ec(_)) {
-                    PrivateKeyValue::EC(seq_next_element!(seq, PrivateKeyInfo, "ec private key"))
-                } else if private_key_algorithm.is_one_of([oids::ed25519(), oids::x25519()]) {
-                    PrivateKeyValue::ED(seq_next_element!(seq, PrivateKeyInfo, "curve25519 private key"))
-                } else if private_key_algorithm.is_one_of([oids::ed448(), oids::x448()]) {
-                    PrivateKeyValue::ED(seq_next_element!(seq, PrivateKeyInfo, "curve448 private key"))
+                    PrivateKeyKind::Ec
+                } else if private_key_algorithm.is_one_of([
+                    oids::ed25519(),
+                    oids::x25519(),
+                    oids::ed448(),
+                    oids::x448(),
+                ]) {
+                    PrivateKeyKind::Ed
                 } else {
                     return Err(serde_invalid_value!(
                         PrivateKeyInfo,
                         "unsupported algorithm",
                         "a supported algorithm"
                     ));
+                };
+
+                let Some(private_key_tag) = seq.next_element::<TagPeeker>()? else {
+                    return Err(serde_invalid_value!(
+                        PrivateKeyInfo,
+                        "missing privateKey field",
+                        "an OCTET STRING privateKey"
+                    ));
+                };
+                if private_key_tag.next_tag != Tag::OCTET_STRING {
+                    return Err(serde_invalid_value!(
+                        PrivateKeyInfo,
+                        "unexpected tag for privateKey field",
+                        "an OCTET STRING privateKey"
+                    ));
+                }
+
+                // Decode the outer OCTET STRING first so the nested private-key value cannot cross the OCTET STRING boundary or leave unread bytes for outer fields to misinterpret.
+                let raw_private_key: OctetStringAsn1 = seq_next_element!(seq, PrivateKeyInfo, "private key");
+                #[cfg(feature = "zeroize")]
+                let raw_private_key = zeroize::Zeroizing::new(raw_private_key.0);
+                #[cfg(not(feature = "zeroize"))]
+                let raw_private_key = raw_private_key.0;
+
+                let private_key = match private_key_kind {
+                    PrivateKeyKind::Rsa => PrivateKeyValue::Rsa(OctetStringAsn1Container(deserialize_exact_der(
+                        &raw_private_key,
+                        Tag::SEQUENCE,
+                        "expected RSAPrivateKey SEQUENCE inside privateKey",
+                    )?)),
+                    PrivateKeyKind::Ec => PrivateKeyValue::EC(OctetStringAsn1Container(deserialize_exact_der(
+                        &raw_private_key,
+                        Tag::SEQUENCE,
+                        "expected ECPrivateKey SEQUENCE inside privateKey",
+                    )?)),
+                    PrivateKeyKind::Ed => PrivateKeyValue::ED(OctetStringAsn1Container(deserialize_exact_der(
+                        &raw_private_key,
+                        Tag::OCTET_STRING,
+                        "expected CurvePrivateKey OCTET STRING inside privateKey",
+                    )?)),
                 };
 
                 let mut last_tag = seq.next_element::<TagPeeker>()?;
@@ -282,13 +336,27 @@ impl<'de> de::Deserialize<'de> for PrivateKeyInfo {
                         Some(public_key.0)
                     }
                     Some(tag) if tag.next_tag == ExplicitContextTag1::<BitStringAsn1>::TAG => {
-                        let public_key =
-                            seq_next_element!(seq, ExplicitContextTag1<BitStringAsn1>, PrivateKeyInfo, "BitStringAsn1");
+                        let public_key = seq_next_element!(seq, ExplicitPublicKey, PrivateKeyInfo, "BitStringAsn1");
 
                         Some(public_key.0)
                     }
-                    _ => None,
+                    Some(_) => {
+                        return Err(serde_invalid_value!(
+                            PrivateKeyInfo,
+                            "unexpected field in PrivateKeyInfo",
+                            "an optional [0] attributes or [1] publicKey field"
+                        ));
+                    }
+                    None => None,
                 };
+
+                if public_key.is_some() && seq.next_element::<TagPeeker>()?.is_some() {
+                    return Err(serde_invalid_value!(
+                        PrivateKeyInfo,
+                        "unexpected trailing field in PrivateKeyInfo",
+                        "end of PrivateKeyInfo sequence"
+                    ));
+                }
 
                 let public_key = match public_key {
                     Some(public_key) => {
@@ -317,6 +385,117 @@ impl<'de> de::Deserialize<'de> for PrivateKeyInfo {
                     private_key,
                     public_key,
                 })
+            }
+        }
+
+        deserializer.deserialize_seq(Visitor)
+    }
+}
+
+/// Deserializes a single DER value spanning all of `bytes`, verifying its outer tag, declared TLV length, and complete consumption.
+fn deserialize_exact_der<T, E>(bytes: &[u8], expected_tag: Tag, unexpected_tag_msg: &str) -> Result<T, E>
+where
+    T: for<'de> de::Deserialize<'de>,
+    E: de::Error,
+{
+    let Some(&first_byte) = bytes.first() else {
+        return Err(de::Error::custom(picky_asn1_der::Asn1DerError::TruncatedData));
+    };
+    if Tag::from(first_byte) != expected_tag {
+        return Err(de::Error::invalid_value(
+            de::Unexpected::Other(unexpected_tag_msg),
+            &"a valid nested DER value",
+        ));
+    }
+    if bytes.get(1) == Some(&0x80) {
+        return Err(de::Error::custom(picky_asn1_der::Asn1DerError::InvalidData));
+    }
+
+    let mut header_cursor = std::io::Cursor::new(&bytes[1..]);
+    let content_len = picky_asn1_der::Length::deserialized(&mut header_cursor).map_err(de::Error::custom)?;
+    let len_bytes = usize::try_from(header_cursor.position())
+        .map_err(|_| de::Error::custom(picky_asn1_der::Asn1DerError::UnsupportedValue))?;
+    let header_len = len_bytes
+        .checked_add(1)
+        .ok_or_else(|| de::Error::custom(picky_asn1_der::Asn1DerError::TruncatedData))?;
+    let total_len = header_len
+        .checked_add(content_len)
+        .ok_or_else(|| de::Error::custom(picky_asn1_der::Asn1DerError::TruncatedData))?;
+    match total_len.cmp(&bytes.len()) {
+        std::cmp::Ordering::Greater => {
+            return Err(de::Error::custom(picky_asn1_der::Asn1DerError::TruncatedData));
+        }
+        std::cmp::Ordering::Less => {
+            return Err(serde_invalid_value!(
+                PrivateKeyInfo,
+                "trailing bytes inside DER field",
+                "a single DER value filling the field"
+            ));
+        }
+        std::cmp::Ordering::Equal => {}
+    }
+
+    let mut inner = picky_asn1_der::Deserializer::new_from_bytes(bytes);
+    let value = T::deserialize(&mut inner).map_err(de::Error::custom)?;
+
+    match <TagPeeker as de::Deserialize>::deserialize(&mut inner) {
+        Err(picky_asn1_der::Asn1DerError::TruncatedData) => Ok(value),
+        Ok(_) => Err(serde_invalid_value!(
+            PrivateKeyInfo,
+            "trailing bytes inside DER field",
+            "a single DER value filling the field"
+        )),
+        Err(err) => Err(de::Error::custom(err)),
+    }
+}
+
+/// Deserializes a legacy `[1] EXPLICIT` (`0xA1`) `publicKey` field while enforcing that the constructed wrapper contains exactly one bounded `BIT STRING`.
+struct ExplicitPublicKey(BitStringAsn1);
+
+impl<'de> de::Deserialize<'de> for ExplicitPublicKey {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: de::Deserializer<'de>,
+    {
+        struct Visitor;
+
+        impl<'de> de::Visitor<'de> for Visitor {
+            type Value = ExplicitPublicKey;
+
+            fn expecting(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
+                formatter.write_str("a [1] EXPLICIT BIT STRING publicKey")
+            }
+
+            fn visit_seq<A>(self, mut seq: A) -> Result<Self::Value, A::Error>
+            where
+                A: de::SeqAccess<'de>,
+            {
+                let Some(tag) = seq.next_element::<TagPeeker>()? else {
+                    return Err(serde_invalid_value!(
+                        PrivateKeyInfo,
+                        "empty explicit publicKey wrapper",
+                        "a BIT STRING inside [1] EXPLICIT publicKey"
+                    ));
+                };
+                if tag.next_tag != Tag::BIT_STRING {
+                    return Err(serde_invalid_value!(
+                        PrivateKeyInfo,
+                        "unexpected tag inside explicit publicKey wrapper",
+                        "a BIT STRING inside [1] EXPLICIT publicKey"
+                    ));
+                }
+
+                let public_key = seq_next_element!(seq, BitStringAsn1, PrivateKeyInfo, "BitStringAsn1");
+
+                if seq.next_element::<TagPeeker>()?.is_some() {
+                    return Err(serde_invalid_value!(
+                        PrivateKeyInfo,
+                        "unexpected trailing field inside explicit publicKey wrapper",
+                        "a single BIT STRING inside [1] EXPLICIT publicKey"
+                    ));
+                }
+
+                Ok(ExplicitPublicKey(public_key))
             }
         }
 
@@ -375,7 +554,6 @@ impl Drop for PrivateKeyValue {
 ///      }
 /// ```
 #[derive(Serialize, Debug, Clone, PartialEq, Eq)]
-#[cfg_attr(not(feature = "legacy"), derive(Deserialize))]
 pub struct RsaPrivateKey {
     pub version: IntegerAsn1,
     pub modulus: IntegerAsn1,
@@ -402,104 +580,323 @@ impl Drop for RsaPrivateKey {
 }
 
 #[cfg(feature = "legacy")]
+fn derive_legacy_rsa_crt_params<E: de::Error>(
+    private_exponent: &IntegerAsn1,
+    prime_1: &IntegerAsn1,
+    prime_2: &IntegerAsn1,
+) -> Result<(IntegerAsn1, IntegerAsn1, IntegerAsn1), E> {
+    use crypto_bigint::{BoxedUint, NonZero, Uint};
+    use std::ops::Sub;
+
+    // Convert private key integers into `BoxedUint` to derive omitted CRT parameters.
+    let private_exponent = BoxedUint::from_be_slice_vartime(private_exponent.as_unsigned_bytes_be());
+    let prime_1 = BoxedUint::from_be_slice_vartime(prime_1.as_unsigned_bytes_be());
+    let prime_1 = NonZero::new(prime_1).into_option().ok_or_else(|| {
+        de::Error::invalid_value(
+            de::Unexpected::Other("[RSAPrivateKey] prime 1 is zero"),
+            &"a non zero prime 1",
+        )
+    })?;
+
+    let prime_2 = BoxedUint::from_be_slice_vartime(prime_2.as_unsigned_bytes_be());
+
+    let one = Uint::<1>::from_u8(1);
+    let prime_1_minus_one = NonZero::new(prime_1.as_ref().sub(&one)).into_option().ok_or_else(|| {
+        de::Error::invalid_value(
+            de::Unexpected::Other("[RSAPrivateKey] prime 1 minus one results in zero"),
+            &"a prime 1 larger than 1",
+        )
+    })?;
+    let prime_2_minus_one = NonZero::new((&prime_2).sub(&one)).into_option().ok_or_else(|| {
+        de::Error::invalid_value(
+            de::Unexpected::Other("[RSAPrivateKey] prime 2 minus one results in zero"),
+            &"a prime 2 larger than 1",
+        )
+    })?;
+
+    let exponent_1 = private_exponent.rem(&prime_1_minus_one);
+    let exponent_2 = private_exponent.rem(&prime_2_minus_one);
+
+    let coefficient = prime_2.invert_mod(&prime_1).into_option().ok_or_else(|| {
+        de::Error::invalid_value(
+            de::Unexpected::Other("[RSAPrivateKey] no modular inverse for prime 1"),
+            &"an invertible prime 1 value",
+        )
+    })?;
+
+    let exponent_1 = IntegerAsn1::from_bytes_be_unsigned(exponent_1.to_be_bytes_trimmed_vartime().into_vec());
+    let exponent_2 = IntegerAsn1::from_bytes_be_unsigned(exponent_2.to_be_bytes_trimmed_vartime().into_vec());
+    let coefficient = IntegerAsn1::from_bytes_be_unsigned(coefficient.to_be_bytes_trimmed_vartime().into_vec());
+
+    Ok((exponent_1, exponent_2, coefficient))
+}
+
 impl<'de> de::Deserialize<'de> for RsaPrivateKey {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where
         D: de::Deserializer<'de>,
     {
+        const FIELDS: &[&str] = &[
+            "version",
+            "modulus",
+            "public_exponent",
+            "private_exponent",
+            "prime_1",
+            "prime_2",
+            "exponent_1",
+            "exponent_2",
+            "coefficient",
+        ];
+
+        #[derive(serde::Deserialize)]
+        #[serde(field_identifier)]
+        enum Field {
+            #[serde(rename = "version")]
+            Version,
+            #[serde(rename = "modulus")]
+            Modulus,
+            #[serde(rename = "public_exponent")]
+            PublicExponent,
+            #[serde(rename = "private_exponent")]
+            PrivateExponent,
+            #[serde(rename = "prime_1")]
+            Prime1,
+            #[serde(rename = "prime_2")]
+            Prime2,
+            #[serde(rename = "exponent_1")]
+            Exponent1,
+            #[serde(rename = "exponent_2")]
+            Exponent2,
+            #[serde(rename = "coefficient")]
+            Coefficient,
+            #[serde(other)]
+            Ignore,
+        }
+
+        struct PartialRsaPrivateKey {
+            version: Option<IntegerAsn1>,
+            modulus: Option<IntegerAsn1>,
+            public_exponent: Option<IntegerAsn1>,
+            private_exponent: Option<IntegerAsn1>,
+            prime_1: Option<IntegerAsn1>,
+            prime_2: Option<IntegerAsn1>,
+            exponent_1: Option<IntegerAsn1>,
+            exponent_2: Option<IntegerAsn1>,
+            coefficient: Option<IntegerAsn1>,
+        }
+
+        #[cfg(feature = "zeroize")]
+        impl Drop for PartialRsaPrivateKey {
+            fn drop(&mut self) {
+                // UNTESTED: wipe any already-decoded secret fields if deserialization fails before constructing `RsaPrivateKey`.
+                // No test can observe freed heap memory after drop; keep every field wiped by `RsaPrivateKey::drop` listed here.
+                for value in [
+                    &mut self.modulus,
+                    &mut self.private_exponent,
+                    &mut self.prime_1,
+                    &mut self.prime_2,
+                    &mut self.exponent_1,
+                    &mut self.exponent_2,
+                    &mut self.coefficient,
+                ]
+                .into_iter()
+                .flatten()
+                {
+                    value.zeroize();
+                }
+            }
+        }
+
+        impl PartialRsaPrivateKey {
+            const fn empty() -> Self {
+                Self {
+                    version: None,
+                    modulus: None,
+                    public_exponent: None,
+                    private_exponent: None,
+                    prime_1: None,
+                    prime_2: None,
+                    exponent_1: None,
+                    exponent_2: None,
+                    coefficient: None,
+                }
+            }
+
+            fn finish<E: de::Error>(mut self) -> Result<RsaPrivateKey, E> {
+                if self.version.is_none() {
+                    return Err(de::Error::missing_field("version"));
+                }
+                if self.modulus.is_none() {
+                    return Err(de::Error::missing_field("modulus"));
+                }
+                if self.public_exponent.is_none() {
+                    return Err(de::Error::missing_field("public_exponent"));
+                }
+                if self.private_exponent.is_none() {
+                    return Err(de::Error::missing_field("private_exponent"));
+                }
+                if self.prime_1.is_none() {
+                    return Err(de::Error::missing_field("prime_1"));
+                }
+                if self.prime_2.is_none() {
+                    return Err(de::Error::missing_field("prime_2"));
+                }
+
+                #[cfg(feature = "legacy")]
+                if let (Some(private_exponent), Some(prime_1), Some(prime_2), None, None, None) = (
+                    self.private_exponent.as_ref(),
+                    self.prime_1.as_ref(),
+                    self.prime_2.as_ref(),
+                    self.exponent_1.as_ref(),
+                    self.exponent_2.as_ref(),
+                    self.coefficient.as_ref(),
+                ) {
+                    let (exponent_1, exponent_2, coefficient) =
+                        derive_legacy_rsa_crt_params(private_exponent, prime_1, prime_2)?;
+                    self.exponent_1 = Some(exponent_1);
+                    self.exponent_2 = Some(exponent_2);
+                    self.coefficient = Some(coefficient);
+                }
+
+                if self.exponent_1.is_none() {
+                    return Err(de::Error::missing_field("exponent_1"));
+                }
+                if self.exponent_2.is_none() {
+                    return Err(de::Error::missing_field("exponent_2"));
+                }
+                if self.coefficient.is_none() {
+                    return Err(de::Error::missing_field("coefficient"));
+                }
+
+                // Every field was verified present above, so transferring ownership cannot fail mid-move.
+                if let (
+                    Some(version),
+                    Some(modulus),
+                    Some(public_exponent),
+                    Some(private_exponent),
+                    Some(prime_1),
+                    Some(prime_2),
+                    Some(exponent_1),
+                    Some(exponent_2),
+                    Some(coefficient),
+                ) = (
+                    self.version.take(),
+                    self.modulus.take(),
+                    self.public_exponent.take(),
+                    self.private_exponent.take(),
+                    self.prime_1.take(),
+                    self.prime_2.take(),
+                    self.exponent_1.take(),
+                    self.exponent_2.take(),
+                    self.coefficient.take(),
+                ) {
+                    Ok(RsaPrivateKey {
+                        version,
+                        modulus,
+                        public_exponent,
+                        private_exponent,
+                        prime_1,
+                        prime_2,
+                        exponent_1,
+                        exponent_2,
+                        coefficient,
+                    })
+                } else {
+                    unreachable!("all nine fields were verified present before taking them")
+                }
+            }
+        }
+
         struct Visitor;
 
         impl<'de> de::Visitor<'de> for Visitor {
             type Value = RsaPrivateKey;
 
             fn expecting(&self, formatter: &mut fmt::Formatter) -> fmt::Result {
-                formatter.write_str("struct RSAPrivateKey with 6 or 9 elements")
+                #[cfg(feature = "legacy")]
+                {
+                    formatter.write_str("struct RsaPrivateKey with 6 or 9 elements")
+                }
+                #[cfg(not(feature = "legacy"))]
+                {
+                    formatter.write_str("struct RsaPrivateKey with 9 elements")
+                }
             }
 
             fn visit_seq<V>(self, mut seq: V) -> Result<Self::Value, V::Error>
             where
                 V: de::SeqAccess<'de>,
             {
-                let version: IntegerAsn1 = seq.next_element()?.ok_or_else(|| de::Error::invalid_length(0, &self))?;
-                let modulus: IntegerAsn1 = seq.next_element()?.ok_or_else(|| de::Error::invalid_length(1, &self))?;
-                let public_exponent: IntegerAsn1 =
-                    seq.next_element()?.ok_or_else(|| de::Error::invalid_length(2, &self))?;
-                let private_exponent: IntegerAsn1 =
-                    seq.next_element()?.ok_or_else(|| de::Error::invalid_length(3, &self))?;
-                let prime_1: IntegerAsn1 = seq.next_element()?.ok_or_else(|| de::Error::invalid_length(4, &self))?;
-                let prime_2: IntegerAsn1 = seq.next_element()?.ok_or_else(|| de::Error::invalid_length(5, &self))?;
+                let mut partial = PartialRsaPrivateKey::empty();
+                partial.version = Some(seq.next_element()?.ok_or_else(|| de::Error::invalid_length(0, &self))?);
+                partial.modulus = Some(seq.next_element()?.ok_or_else(|| de::Error::invalid_length(1, &self))?);
+                partial.public_exponent = Some(seq.next_element()?.ok_or_else(|| de::Error::invalid_length(2, &self))?);
+                partial.private_exponent =
+                    Some(seq.next_element()?.ok_or_else(|| de::Error::invalid_length(3, &self))?);
+                partial.prime_1 = Some(seq.next_element()?.ok_or_else(|| de::Error::invalid_length(4, &self))?);
+                partial.prime_2 = Some(seq.next_element()?.ok_or_else(|| de::Error::invalid_length(5, &self))?);
 
-                let (exponent_1, exponent_2, coefficient) = if let Some(exponent_1) = seq.next_element()? {
-                    let exponent_2 = seq.next_element()?.ok_or_else(|| de::Error::invalid_length(7, &self))?;
-                    let coefficient = seq.next_element()?.ok_or_else(|| de::Error::invalid_length(8, &self))?;
-                    (exponent_1, exponent_2, coefficient)
+                if let Some(exponent_1) = seq.next_element()? {
+                    partial.exponent_1 = Some(exponent_1);
+                    partial.exponent_2 = Some(seq.next_element()?.ok_or_else(|| de::Error::invalid_length(7, &self))?);
+                    partial.coefficient = Some(seq.next_element()?.ok_or_else(|| de::Error::invalid_length(8, &self))?);
                 } else {
-                    use crypto_bigint::{BoxedUint, NonZero, Uint};
-                    use std::ops::Sub;
+                    #[cfg(not(feature = "legacy"))]
+                    {
+                        return Err(de::Error::invalid_length(6, &self));
+                    }
+                }
 
-                    // conversion to crypto_bigint format BoxedUint
-                    let private_exponent = BoxedUint::from_be_slice_vartime(private_exponent.as_unsigned_bytes_be());
-                    let prime_1 = BoxedUint::from_be_slice_vartime(prime_1.as_unsigned_bytes_be());
-                    let prime_1 = NonZero::new(prime_1).into_option().ok_or_else(|| {
-                        de::Error::invalid_value(
-                            de::Unexpected::Other("[RSAPrivateKey] prime 1 is zero"),
-                            &"a non zero prime 1",
-                        )
-                    })?;
+                // Construct the key before reading any optional tail so its `Drop` wipes secret fields if the tail fails.
+                let key = partial.finish()?;
 
-                    let prime_2 = BoxedUint::from_be_slice_vartime(prime_2.as_unsigned_bytes_be());
+                // RFC 8017 Appendix A.1.2 allows multi-prime RSA keys (`version == multi(1)`) to carry a trailing `otherPrimeInfos` SEQUENCE.
+                // Consume and discard it here so it does not spill into an enclosing `PrivateKeyInfo` sequence.
+                // Re-encoding a deserialized multi-prime `RsaPrivateKey` omits `otherPrimeInfos` because `RsaPrivateKey` does not store additional primes.
+                if key.version.0 == [1] {
+                    if let Some(tag) = seq.next_element::<TagPeeker>()? {
+                        if tag.next_tag == Tag::SEQUENCE {
+                            let _ = seq.next_element::<de::IgnoredAny>()?;
+                        }
+                    }
+                }
 
-                    let one = Uint::<1>::from_u8(1);
-                    let prime_1_minus_one =
-                        NonZero::new(prime_1.as_ref().sub(&one)).into_option().ok_or_else(|| {
-                            de::Error::invalid_value(
-                                de::Unexpected::Other("[RSAPrivateKey] prime 1 minus one results in zero"),
-                                &"a prime 1 larger than 1",
-                            )
-                        })?;
-                    let prime_2_minus_one = NonZero::new((&prime_2).sub(&one)).into_option().ok_or_else(|| {
-                        de::Error::invalid_value(
-                            de::Unexpected::Other("[RSAPrivateKey] prime 2 minus one results in zero"),
-                            &"a prime 2 larger than 1",
-                        )
-                    })?;
+                Ok(key)
+            }
 
-                    let exponent_1 = private_exponent.rem(&prime_1_minus_one);
-                    let exponent_2 = private_exponent.rem(&prime_2_minus_one);
+            fn visit_map<V>(self, mut map: V) -> Result<Self::Value, V::Error>
+            where
+                V: de::MapAccess<'de>,
+            {
+                let mut partial = PartialRsaPrivateKey::empty();
 
-                    let coefficient = prime_2.invert_mod(&prime_1).into_option().ok_or_else(|| {
-                        de::Error::invalid_value(
-                            de::Unexpected::Other("[RSAPrivateKey] no modular inverse for prime 1"),
-                            &"an invertible prime 1 value",
-                        )
-                    })?;
+                while let Some(key) = map.next_key()? {
+                    let (slot, name) = match key {
+                        Field::Version => (&mut partial.version, "version"),
+                        Field::Modulus => (&mut partial.modulus, "modulus"),
+                        Field::PublicExponent => (&mut partial.public_exponent, "public_exponent"),
+                        Field::PrivateExponent => (&mut partial.private_exponent, "private_exponent"),
+                        Field::Prime1 => (&mut partial.prime_1, "prime_1"),
+                        Field::Prime2 => (&mut partial.prime_2, "prime_2"),
+                        Field::Exponent1 => (&mut partial.exponent_1, "exponent_1"),
+                        Field::Exponent2 => (&mut partial.exponent_2, "exponent_2"),
+                        Field::Coefficient => (&mut partial.coefficient, "coefficient"),
+                        Field::Ignore => {
+                            let _ = map.next_value::<de::IgnoredAny>()?;
+                            continue;
+                        }
+                    };
+                    if slot.is_some() {
+                        return Err(de::Error::duplicate_field(name));
+                    }
+                    *slot = Some(map.next_value()?);
+                }
 
-                    // conversion to IntegerAsn1
-                    let exponent_1 =
-                        IntegerAsn1::from_bytes_be_unsigned(exponent_1.to_be_bytes_trimmed_vartime().into_vec());
-                    let exponent_2 =
-                        IntegerAsn1::from_bytes_be_unsigned(exponent_2.to_be_bytes_trimmed_vartime().into_vec());
-                    let coefficient =
-                        IntegerAsn1::from_bytes_be_unsigned(coefficient.to_be_bytes_trimmed_vartime().into_vec());
-
-                    (exponent_1, exponent_2, coefficient)
-                };
-
-                Ok(RsaPrivateKey {
-                    version,
-                    modulus,
-                    public_exponent,
-                    private_exponent,
-                    prime_1,
-                    prime_2,
-                    exponent_1,
-                    exponent_2,
-                    coefficient,
-                })
+                partial.finish()
             }
         }
 
-        deserializer.deserialize_seq(Visitor)
+        deserializer.deserialize_struct("RsaPrivateKey", FIELDS, Visitor)
     }
 }
 
@@ -1102,5 +1499,382 @@ mod tests {
     #[test]
     fn rejects_explicit_nonzero_padding_bits() {
         assert_invalid_public_key_bit_string(&[0xa1, 0x04, 0x03, 0x02, 0x01, 0x01]);
+    }
+
+    // oracle: spec RFC 5958 §2
+    #[test]
+    fn rejects_unrecognized_field_before_public_key() {
+        let mut suffix = vec![0x82, 0x00, 0x81, 0x21, 0x00];
+        suffix.extend_from_slice(&RFC8410_ED25519_PUBLIC_KEY);
+        let der = ed25519_key_der(PRIVATE_KEY_INFO_VERSION_2, &suffix);
+
+        let err = picky_asn1_der::from_bytes::<PrivateKeyInfo>(&der)
+            .expect_err("unrecognized field before publicKey must be rejected");
+        assert!(
+            err.to_string().contains("unexpected field in PrivateKeyInfo"),
+            "unexpected error: {err}"
+        );
+    }
+
+    // oracle: mutant unconsumed trailing field after publicKey in PrivateKeyInfo
+    #[test]
+    fn rejects_trailing_field_after_public_key() {
+        let mut suffix = vec![0x81, 0x21, 0x00];
+        suffix.extend_from_slice(&RFC8410_ED25519_PUBLIC_KEY);
+        suffix.extend_from_slice(&[0x82, 0x00]);
+        let der = ed25519_key_der(PRIVATE_KEY_INFO_VERSION_2, &suffix);
+
+        let err = picky_asn1_der::from_bytes::<PrivateKeyInfo>(&der)
+            .expect_err("trailing field after publicKey must be rejected");
+        assert!(
+            err.to_string().contains("unexpected trailing field in PrivateKeyInfo"),
+            "unexpected error: {err}"
+        );
+    }
+
+    // oracle: spec ITU-T X.690 §8.14
+    #[test]
+    fn rejects_explicit_public_key_with_non_bit_string_inner_tag() {
+        let mut suffix = vec![0xa1, 0x23, 0x04, 0x21, 0x00];
+        suffix.extend_from_slice(&RFC8410_ED25519_PUBLIC_KEY);
+        let der = ed25519_key_der(PRIVATE_KEY_INFO_VERSION_2, &suffix);
+
+        let err = picky_asn1_der::from_bytes::<PrivateKeyInfo>(&der)
+            .expect_err("explicit [1] wrapper containing OCTET STRING must be rejected");
+        assert!(
+            err.to_string()
+                .contains("unexpected tag inside explicit publicKey wrapper"),
+            "unexpected error: {err}"
+        );
+    }
+
+    // oracle: spec ITU-T X.690 §8.14
+    #[test]
+    fn rejects_empty_explicit_public_key_wrapper() {
+        let mut suffix = vec![0xa1, 0x00, 0x03, 0x21, 0x00];
+        suffix.extend_from_slice(&RFC8410_ED25519_PUBLIC_KEY);
+        let der = ed25519_key_der(PRIVATE_KEY_INFO_VERSION_2, &suffix);
+
+        let err = picky_asn1_der::from_bytes::<PrivateKeyInfo>(&der)
+            .expect_err("empty explicit [1] wrapper must be rejected");
+        assert!(
+            err.to_string().contains("empty explicit publicKey wrapper"),
+            "unexpected error: {err}"
+        );
+    }
+
+    // oracle: spec ITU-T X.690 §8.14
+    #[test]
+    fn rejects_truncated_explicit_public_key_wrapper() {
+        let mut suffix = vec![0xa1, 0x22, 0x03, 0x21, 0x00];
+        suffix.extend_from_slice(&RFC8410_ED25519_PUBLIC_KEY);
+        let der = ed25519_key_der(PRIVATE_KEY_INFO_VERSION_2, &suffix);
+
+        picky_asn1_der::from_bytes::<PrivateKeyInfo>(&der)
+            .expect_err("explicit [1] wrapper shorter than inner BIT STRING must be rejected");
+    }
+
+    // oracle: spec ITU-T X.690 §8.14
+    #[test]
+    fn rejects_trailing_field_inside_explicit_public_key_wrapper() {
+        let mut suffix = vec![0xa1, 0x25, 0x03, 0x21, 0x00];
+        suffix.extend_from_slice(&RFC8410_ED25519_PUBLIC_KEY);
+        suffix.extend_from_slice(&[0x05, 0x00]);
+        let der = ed25519_key_der(PRIVATE_KEY_INFO_VERSION_2, &suffix);
+
+        let err = picky_asn1_der::from_bytes::<PrivateKeyInfo>(&der)
+            .expect_err("trailing field inside explicit [1] wrapper must be rejected");
+        assert!(
+            err.to_string()
+                .contains("unexpected trailing field inside explicit publicKey wrapper"),
+            "unexpected error: {err}"
+        );
+    }
+
+    // oracle: spec RFC 8017 Appendix A.1.2
+    #[test]
+    fn accepts_multi_prime_rsa_pkcs8_private_key() {
+        // Minimal structurally valid multi-prime RSAPrivateKey (version = 1) with one OtherPrimeInfo.
+        let other_prime_info = [
+            0x30, 0x09, // OtherPrimeInfo SEQUENCE
+            0x02, 0x01, 0x07, // prime r3 = 7
+            0x02, 0x01, 0x01, // exponent d3 = 1
+            0x02, 0x01, 0x01, // coefficient t3 = 1
+        ];
+        let mut other_prime_infos = vec![0x30, other_prime_info.len() as u8];
+        other_prime_infos.extend_from_slice(&other_prime_info);
+
+        let mut rsa_body = vec![
+            0x02, 0x01, 0x01, // version = multi(1)
+            0x02, 0x01, 0x69, // modulus n = 3 * 5 * 7 = 105
+            0x02, 0x01, 0x03, // publicExponent e = 3
+            0x02, 0x01, 0x0b, // privateExponent d = 11
+            0x02, 0x01, 0x03, // prime1 p = 3
+            0x02, 0x01, 0x05, // prime2 q = 5
+            0x02, 0x01, 0x01, // exponent1 d mod (p-1) = 1
+            0x02, 0x01, 0x03, // exponent2 d mod (q-1) = 3
+            0x02, 0x01, 0x02, // coefficient q^-1 mod p = 2
+        ];
+        rsa_body.extend_from_slice(&other_prime_infos);
+
+        let mut rsa_seq = vec![0x30, rsa_body.len() as u8];
+        rsa_seq.extend_from_slice(&rsa_body);
+
+        // rsaEncryption AlgorithmIdentifier: SEQUENCE { OID 1.2.840.113549.1.1.1, NULL }
+        let rsa_alg_id = [
+            0x30, 0x0d, 0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x01, 0x05, 0x00,
+        ];
+
+        let mut pki_body = vec![0x02, 0x01, PRIVATE_KEY_INFO_VERSION_1];
+        pki_body.extend_from_slice(&rsa_alg_id);
+        pki_body.push(0x04);
+        pki_body.push(rsa_seq.len() as u8);
+        pki_body.extend_from_slice(&rsa_seq);
+
+        let mut der = vec![0x30, pki_body.len() as u8];
+        der.extend_from_slice(&pki_body);
+
+        let pki = picky_asn1_der::from_bytes::<PrivateKeyInfo>(&der).expect("multi-prime RSA PKCS#8 key must decode");
+        match &pki.private_key {
+            PrivateKeyValue::Rsa(OctetStringAsn1Container(rsa)) => {
+                assert_eq!(rsa.version.0, [1]);
+                assert_eq!(rsa.modulus.0, [0x69]);
+                assert_eq!(rsa.public_exponent.0, [0x03]);
+            }
+            other => panic!("expected RSA private key, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn rsa_private_key_deserializes_from_named_field_map() {
+        // oracle: mutant sequence-only RsaPrivateKey deserializer rejects named-field map formats
+        use serde::Deserialize as _;
+        use serde::de::value::{BytesDeserializer, Error as ValueError, MapDeserializer};
+        use serde::de::{IntoDeserializer, Visitor};
+
+        struct NewtypeBytes(&'static [u8]);
+
+        impl<'de> de::Deserializer<'de> for NewtypeBytes {
+            type Error = ValueError;
+
+            fn deserialize_any<V: Visitor<'de>>(self, visitor: V) -> Result<V::Value, Self::Error> {
+                BytesDeserializer::new(self.0).deserialize_any(visitor)
+            }
+
+            fn deserialize_newtype_struct<V: Visitor<'de>>(
+                self,
+                _name: &'static str,
+                visitor: V,
+            ) -> Result<V::Value, Self::Error> {
+                visitor.visit_newtype_struct(BytesDeserializer::new(self.0))
+            }
+
+            serde::forward_to_deserialize_any! {
+                bool i8 i16 i32 i64 i128 u8 u16 u32 u64 u128 f32 f64 char str string
+                bytes byte_buf option unit unit_struct seq tuple tuple_struct map
+                struct enum identifier ignored_any
+            }
+        }
+
+        impl<'de> IntoDeserializer<'de, ValueError> for NewtypeBytes {
+            type Deserializer = Self;
+
+            fn into_deserializer(self) -> Self::Deserializer {
+                self
+            }
+        }
+
+        let entries = vec![
+            ("coefficient", NewtypeBytes(&[0x02])),
+            ("unknown_extra_field", NewtypeBytes(&[0xff])),
+            ("exponent_2", NewtypeBytes(&[0x03])),
+            ("exponent_1", NewtypeBytes(&[0x01])),
+            ("prime_2", NewtypeBytes(&[0x05])),
+            ("prime_1", NewtypeBytes(&[0x03])),
+            ("private_exponent", NewtypeBytes(&[0x0b])),
+            ("public_exponent", NewtypeBytes(&[0x03])),
+            ("modulus", NewtypeBytes(&[0x0f])),
+            ("version", NewtypeBytes(&[0x00])),
+        ];
+
+        let rsa = RsaPrivateKey::deserialize(MapDeserializer::new(entries.into_iter()))
+            .expect("RsaPrivateKey must deserialize from named-field map");
+        assert_eq!(rsa.version.0, [0x00]);
+        assert_eq!(rsa.modulus.0, [0x0f]);
+        assert_eq!(rsa.public_exponent.0, [0x03]);
+        assert_eq!(rsa.private_exponent.0, [0x0b]);
+        assert_eq!(rsa.prime_1.0, [0x03]);
+        assert_eq!(rsa.prime_2.0, [0x05]);
+        assert_eq!(rsa.exponent_1.0, [0x01]);
+        assert_eq!(rsa.exponent_2.0, [0x03]);
+        assert_eq!(rsa.coefficient.0, [0x02]);
+    }
+
+    #[test]
+    fn rejects_trailing_bytes_inside_ed_private_key_octet_string() {
+        // oracle: spec RFC 8410 §7
+        let mut inner = vec![0x04, 0x20];
+        inner.extend_from_slice(&[0x11; 32]);
+        // Smuggled [0] attributes header whose length covers the 35-byte [1] publicKey below.
+        inner.extend_from_slice(&[0xa0, 0x23]);
+
+        let mut body = vec![
+            0x02,
+            0x01,
+            PRIVATE_KEY_INFO_VERSION_2, // version = v2(1)
+            0x30,
+            0x05,
+            0x06,
+            0x03,
+            0x2b,
+            0x65,
+            0x70, // AlgorithmIdentifier: Ed25519
+            0x04,
+            inner.len() as u8, // privateKey OCTET STRING (36 bytes)
+        ];
+        body.extend_from_slice(&inner);
+        body.extend_from_slice(&[0x81, 0x21, 0x00]);
+        body.extend_from_slice(&[0x22; 32]);
+
+        let mut der = vec![0x30, body.len() as u8];
+        der.extend_from_slice(&body);
+
+        picky_asn1_der::from_bytes::<PrivateKeyInfo>(&der)
+            .expect_err("trailing bytes inside Ed privateKey OCTET STRING must be rejected");
+    }
+
+    #[test]
+    fn rejects_non_octet_string_inner_tag_in_ed_private_key() {
+        // oracle: spec RFC 8410 §7
+        let mut inner = vec![0x03, 0x21, 0x00]; // BIT STRING instead of CurvePrivateKey OCTET STRING
+        inner.extend_from_slice(&[0x11; 32]);
+
+        let mut body = vec![
+            0x02,
+            0x01,
+            PRIVATE_KEY_INFO_VERSION_1, // version = v1(0)
+            0x30,
+            0x05,
+            0x06,
+            0x03,
+            0x2b,
+            0x65,
+            0x70, // AlgorithmIdentifier: Ed25519
+            0x04,
+            inner.len() as u8, // privateKey OCTET STRING
+        ];
+        body.extend_from_slice(&inner);
+
+        let mut der = vec![0x30, body.len() as u8];
+        der.extend_from_slice(&body);
+
+        picky_asn1_der::from_bytes::<PrivateKeyInfo>(&der)
+            .expect_err("non-OCTET STRING inner CurvePrivateKey must be rejected");
+    }
+
+    #[test]
+    fn rejects_trailing_bytes_inside_ed_algorithm_identifier() {
+        // oracle: spec RFC 8410 §3
+        let mut alg_body = vec![0x06, 0x03, 0x2b, 0x65, 0x70, 0x04, 0x22, 0x04, 0x20];
+        alg_body.extend_from_slice(&[0x33; 32]);
+        // Smuggled [0] attributes header whose length covers the real 36-byte privateKey and 35-byte [1] publicKey below.
+        alg_body.extend_from_slice(&[0xa0, 0x47]);
+
+        let mut body = vec![0x02, 0x01, PRIVATE_KEY_INFO_VERSION_2, 0x30, alg_body.len() as u8];
+        body.extend_from_slice(&alg_body);
+        body.extend_from_slice(&[0x04, 0x22, 0x04, 0x20]);
+        body.extend_from_slice(&[0x11; 32]);
+        body.extend_from_slice(&[0x81, 0x21, 0x00]);
+        body.extend_from_slice(&[0x22; 32]);
+
+        let mut der = vec![0x30, body.len() as u8];
+        der.extend_from_slice(&body);
+
+        picky_asn1_der::from_bytes::<PrivateKeyInfo>(&der)
+            .expect_err("trailing bytes inside Ed AlgorithmIdentifier must be rejected");
+    }
+
+    #[test]
+    fn rejects_truncated_rsa_private_key_sequence_inside_octet_string() {
+        // oracle: spec ITU-T X.690 §8.1.3
+        let mut truncated_rsa = vec![
+            0x30, 0x1c, // declares 28 bytes, but only 27 bytes (nine 3-byte INTEGERs) follow
+            0x02, 0x01, 0x00, // version = two-prime(0)
+        ];
+        for _ in 0..8 {
+            truncated_rsa.extend_from_slice(&[0x02, 0x01, 0x01]);
+        }
+
+        let mut body = vec![
+            0x02,
+            0x01,
+            PRIVATE_KEY_INFO_VERSION_1,
+            0x30,
+            0x0d,
+            0x06,
+            0x09,
+            0x2a,
+            0x86,
+            0x48,
+            0x86,
+            0xf7,
+            0x0d,
+            0x01,
+            0x01,
+            0x01,
+            0x05,
+            0x00, // AlgorithmIdentifier: rsaEncryption + NULL
+            0x04,
+            truncated_rsa.len() as u8,
+        ];
+        body.extend_from_slice(&truncated_rsa);
+
+        let mut der = vec![0x30, body.len() as u8];
+        der.extend_from_slice(&body);
+
+        picky_asn1_der::from_bytes::<PrivateKeyInfo>(&der)
+            .expect_err("truncated RSAPrivateKey SEQUENCE inside privateKey OCTET STRING must be rejected");
+    }
+
+    #[test]
+    fn rejects_truncated_rsa_algorithm_identifier_parameters() {
+        // oracle: spec ITU-T X.690 §8.1.3
+        let mut rsa_key = vec![
+            0x30, 0x1b, // SEQUENCE (27 bytes: nine 3-byte INTEGERs)
+            0x02, 0x01, 0x00, // version = two-prime(0)
+        ];
+        for _ in 0..8 {
+            rsa_key.extend_from_slice(&[0x02, 0x01, 0x01]);
+        }
+
+        let mut body = vec![
+            0x02,
+            0x01,
+            PRIVATE_KEY_INFO_VERSION_1,
+            0x30,
+            0x0d,
+            0x06,
+            0x09,
+            0x2a,
+            0x86,
+            0x48,
+            0x86,
+            0xf7,
+            0x0d,
+            0x01,
+            0x01,
+            0x01,
+            0x05,
+            0x01, // truncated NULL parameter declaring 1 content byte with none present
+            0x04,
+            rsa_key.len() as u8,
+        ];
+        body.extend_from_slice(&rsa_key);
+
+        let mut der = vec![0x30, body.len() as u8];
+        der.extend_from_slice(&body);
+
+        picky_asn1_der::from_bytes::<PrivateKeyInfo>(&der)
+            .expect_err("truncated NULL parameter in RSA AlgorithmIdentifier must be rejected");
     }
 }

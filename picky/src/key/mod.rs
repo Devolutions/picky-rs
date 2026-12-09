@@ -465,10 +465,9 @@ impl PrivateKey {
             }
             PrivateKeyValue::ED(OctetStringAsn1Container(key)) => {
                 let algorithm = NamedEdAlgorithm::from(inner.private_key_algorithm.oid());
-                let private_key = key.0.clone();
                 let public_key = match &algorithm {
                     NamedEdAlgorithm::Known(EdAlgorithm::Ed25519) => {
-                        let private_key = private_key.as_slice().try_into().map_err(|e| KeyError::ED {
+                        let private_key = key.0.as_slice().try_into().map_err(|e| KeyError::ED {
                             context: format!("invalid size for private key: {e}"),
                         })?;
                         let private_key = ed25519_dalek::SigningKey::from_bytes(private_key);
@@ -478,17 +477,17 @@ impl PrivateKey {
                         Some(public_key.to_bytes().to_vec())
                     }
                     NamedEdAlgorithm::Known(EdAlgorithm::X25519) => {
-                        let len = private_key.len();
+                        let len = key.0.len();
 
-                        let secret: X25519FieldElement =
-                            private_key.as_slice().try_into().map_err(|_| KeyError::ED {
-                                context: format!(
+                        let mut secret: X25519FieldElement = key.0.as_slice().try_into().map_err(|_| KeyError::ED {
+                            context: format!(
                                 "Invalid X25519 private key size. Expected: {X25519_FIELD_ELEMENT_SIZE}, actual: {len}"
                             ),
-                            })?;
+                        })?;
 
-                        let secret = x25519_dalek::StaticSecret::from(secret);
-                        let public_key = x25519_dalek::PublicKey::from(&secret);
+                        let static_secret = x25519_dalek::StaticSecret::from(secret);
+                        secret.zeroize();
+                        let public_key = x25519_dalek::PublicKey::from(&static_secret);
 
                         Some(public_key.to_bytes().to_vec())
                     }
@@ -498,6 +497,18 @@ impl PrivateKey {
                     }
                 };
 
+                if let (Some(derived_public_key), Some(encoded_public_key)) = (&public_key, &inner.public_key) {
+                    let encoded_public_key = &encoded_public_key.0.0.0;
+                    if !(encoded_public_key.get_num_unused_bits() == 0
+                        && encoded_public_key.payload_view() == derived_public_key.as_slice())
+                    {
+                        return Err(KeyError::ED {
+                            context: format!("embedded PKCS#8 public key does not match {algorithm} private key"),
+                        });
+                    }
+                }
+
+                let private_key = key.0.clone();
                 Ok(Self {
                     kind: PrivateKeyKind::Ed {
                         algorithm_oid: algorithm.into(),
@@ -1387,5 +1398,273 @@ mod tests {
         let primes = [BoxedUint::zero(), BoxedUint::from(13u32)];
 
         PrivateKey::from_rsa_components(&modulus, &exponent, &BoxedUint::from(3u32), &primes).unwrap_err();
+    }
+
+    const X25519_OID_LAST_BYTE: u8 = 0x6e;
+    const X448_OID_LAST_BYTE: u8 = 0x6f;
+    const ED25519_OID_LAST_BYTE: u8 = 0x70;
+    const ED448_OID_LAST_BYTE: u8 = 0x71;
+
+    // RFC 8032 §7.1 TEST 1 Ed25519 key pair (public key ends with 0x1a, even).
+    const RFC8032_ED25519_SEED: [u8; 32] = [
+        0x9d, 0x61, 0xb1, 0x9d, 0xef, 0xfd, 0x5a, 0x60, 0xba, 0x84, 0x4a, 0xf4, 0x92, 0xec, 0x2c, 0xc4, 0x44, 0x49,
+        0xc5, 0x69, 0x7b, 0x32, 0x69, 0x19, 0x70, 0x3b, 0xac, 0x03, 0x1c, 0xae, 0x7f, 0x60,
+    ];
+    const RFC8032_ED25519_PUBLIC_KEY: [u8; 32] = [
+        0xd7, 0x5a, 0x98, 0x01, 0x82, 0xb1, 0x0a, 0xb7, 0xd5, 0x4b, 0xfe, 0xd3, 0xc9, 0x64, 0x07, 0x3a, 0x0e, 0xe1,
+        0x72, 0xf3, 0xda, 0xa6, 0x23, 0x25, 0xaf, 0x02, 0x1a, 0x68, 0xf7, 0x07, 0x51, 0x1a,
+    ];
+
+    // RFC 7748 §6.1 Alice X25519 key pair (public key ends with 0x6a, even).
+    const RFC7748_X25519_PRIVATE_KEY: [u8; 32] = [
+        0x77, 0x07, 0x6d, 0x0a, 0x73, 0x18, 0xa5, 0x7d, 0x3c, 0x16, 0xc1, 0x72, 0x51, 0xb2, 0x66, 0x45, 0xdf, 0x4c,
+        0x2f, 0x87, 0xeb, 0xc0, 0x99, 0x2a, 0xb1, 0x77, 0xfb, 0xa5, 0x1d, 0xb9, 0x2c, 0x2a,
+    ];
+    const RFC7748_X25519_PUBLIC_KEY: [u8; 32] = [
+        0x85, 0x20, 0xf0, 0x09, 0x89, 0x30, 0xa7, 0x54, 0x74, 0x8b, 0x7d, 0xdc, 0xb4, 0x3e, 0xf7, 0x5a, 0x0d, 0xbf,
+        0x3a, 0x0d, 0x26, 0x38, 0x1a, 0xf4, 0xeb, 0xa4, 0xa9, 0x8e, 0xaa, 0x9b, 0x4e, 0x6a,
+    ];
+
+    fn der_tlv(tag: u8, value: &[u8]) -> Vec<u8> {
+        let mut out = Vec::with_capacity(value.len() + 3);
+        out.push(tag);
+        if value.len() < 128 {
+            out.push(value.len() as u8);
+        } else {
+            assert!(value.len() <= usize::from(u8::MAX));
+            out.push(0x81);
+            out.push(value.len() as u8);
+        }
+        out.extend_from_slice(value);
+        out
+    }
+
+    fn build_ed_pkcs8_v2_der(
+        oid_last_byte: u8,
+        private_key: &[u8],
+        prefix_before_public_key: &[u8],
+        unused_bits: u8,
+        public_bytes: &[u8],
+    ) -> Vec<u8> {
+        let mut body = Vec::new();
+        body.extend_from_slice(&[0x02, 0x01, 0x01]);
+        body.extend_from_slice(&[0x30, 0x05, 0x06, 0x03, 0x2b, 0x65, oid_last_byte]);
+        let inner_key = der_tlv(0x04, private_key);
+        body.extend_from_slice(&der_tlv(0x04, &inner_key));
+        body.extend_from_slice(prefix_before_public_key);
+        let mut bit_string = Vec::with_capacity(1 + public_bytes.len());
+        bit_string.push(unused_bits);
+        bit_string.extend_from_slice(public_bytes);
+        body.extend_from_slice(&der_tlv(0x81, &bit_string));
+        der_tlv(0x30, &body)
+    }
+
+    // oracle: spec RFC 8410 §7
+    #[rstest]
+    // oracle: spec RFC 8032 §7.1
+    #[case::ed25519(
+        ED25519_OID_LAST_BYTE,
+        picky_asn1_x509::oids::ed25519(),
+        &RFC8032_ED25519_SEED,
+        &RFC8032_ED25519_PUBLIC_KEY
+    )]
+    // oracle: spec RFC 7748 §6.1
+    #[case::x25519(
+        X25519_OID_LAST_BYTE,
+        picky_asn1_x509::oids::x25519(),
+        &RFC7748_X25519_PRIVATE_KEY,
+        &RFC7748_X25519_PUBLIC_KEY
+    )]
+    fn ed_pkcs8_v2_with_matching_public_key_loads(
+        #[case] oid_last_byte: u8,
+        #[case] algorithm_oid: ObjectIdentifier,
+        #[case] private_key: &[u8],
+        #[case] expected_public_key: &[u8],
+    ) {
+        let der = build_ed_pkcs8_v2_der(oid_last_byte, private_key, &[], 0, expected_public_key);
+
+        let key = PrivateKey::from_pkcs8(&der).expect("valid v2 Ed PKCS#8 key");
+        assert_eq!(
+            key.to_public_key().unwrap(),
+            PublicKey::from_ed_encoded_components(&algorithm_oid, expected_public_key)
+        );
+        assert_eq!(key.to_pkcs8().unwrap(), der);
+    }
+
+    // oracle: mutant unchecked embedded PKCS#8 public key disagrees with seed-derived public key
+    #[rstest]
+    #[case::ed25519(ED25519_OID_LAST_BYTE, &RFC8032_ED25519_SEED, &RFC8032_ED25519_PUBLIC_KEY)]
+    #[case::x25519(X25519_OID_LAST_BYTE, &RFC7748_X25519_PRIVATE_KEY, &RFC7748_X25519_PUBLIC_KEY)]
+    fn ed_pkcs8_v2_with_mismatched_public_key_is_rejected(
+        #[case] oid_last_byte: u8,
+        #[case] private_key: &[u8],
+        #[case] derived_public_key: &[u8],
+    ) {
+        let mut wrong_public_key = derived_public_key.to_vec();
+        wrong_public_key[0] ^= 0x01;
+        let der = build_ed_pkcs8_v2_der(oid_last_byte, private_key, &[], 0, &wrong_public_key);
+
+        let error = PrivateKey::from_pkcs8(&der).unwrap_err();
+        assert!(matches!(error, KeyError::ED { .. }), "{error}");
+    }
+
+    // oracle: spec RFC 5958 §2
+    #[rstest]
+    #[case::ed25519(ED25519_OID_LAST_BYTE, &RFC8032_ED25519_SEED, &RFC8032_ED25519_PUBLIC_KEY)]
+    #[case::x25519(X25519_OID_LAST_BYTE, &RFC7748_X25519_PRIVATE_KEY, &RFC7748_X25519_PUBLIC_KEY)]
+    fn ed_pkcs8_v2_with_unrecognized_tag_before_mismatched_public_key_is_rejected(
+        #[case] oid_last_byte: u8,
+        #[case] private_key: &[u8],
+        #[case] derived_public_key: &[u8],
+    ) {
+        let mut wrong_public_key = derived_public_key.to_vec();
+        wrong_public_key[0] ^= 0x01;
+        let der = build_ed_pkcs8_v2_der(oid_last_byte, private_key, &[0x82, 0x00], 0, &wrong_public_key);
+
+        let error = PrivateKey::from_pkcs8(&der).unwrap_err();
+        assert!(matches!(error, KeyError::Asn1Deserialization { .. }), "{error}");
+    }
+
+    // oracle: spec RFC 8410 §7
+    #[rstest]
+    // oracle: spec RFC 8032 §5.1.5
+    #[case::ed25519_short(
+        ED25519_OID_LAST_BYTE,
+        &RFC8032_ED25519_SEED,
+        RFC8032_ED25519_PUBLIC_KEY[..31].to_vec()
+    )]
+    // oracle: spec RFC 8032 §5.1.5
+    #[case::ed25519_long(
+        ED25519_OID_LAST_BYTE,
+        &RFC8032_ED25519_SEED,
+        [RFC8032_ED25519_PUBLIC_KEY.as_slice(), &[0x00]].concat()
+    )]
+    // oracle: spec RFC 7748 §5
+    #[case::x25519_short(
+        X25519_OID_LAST_BYTE,
+        &RFC7748_X25519_PRIVATE_KEY,
+        RFC7748_X25519_PUBLIC_KEY[..31].to_vec()
+    )]
+    // oracle: spec RFC 7748 §5
+    #[case::x25519_long(
+        X25519_OID_LAST_BYTE,
+        &RFC7748_X25519_PRIVATE_KEY,
+        [RFC7748_X25519_PUBLIC_KEY.as_slice(), &[0x00]].concat()
+    )]
+    fn ed_pkcs8_v2_with_wrong_length_public_key_is_rejected(
+        #[case] oid_last_byte: u8,
+        #[case] private_key: &[u8],
+        #[case] wrong_length_public_key: Vec<u8>,
+    ) {
+        let der = build_ed_pkcs8_v2_der(oid_last_byte, private_key, &[], 0, &wrong_length_public_key);
+
+        let error = PrivateKey::from_pkcs8(&der).unwrap_err();
+        assert!(matches!(error, KeyError::ED { .. }), "{error}");
+    }
+
+    // oracle: spec RFC 8410 §4
+    // oracle: spec RFC 8410 §7
+    #[rstest]
+    #[case::ed25519(ED25519_OID_LAST_BYTE, &RFC8032_ED25519_SEED, &RFC8032_ED25519_PUBLIC_KEY)]
+    #[case::x25519(X25519_OID_LAST_BYTE, &RFC7748_X25519_PRIVATE_KEY, &RFC7748_X25519_PUBLIC_KEY)]
+    fn ed_pkcs8_v2_with_nonzero_unused_bits_public_key_is_rejected(
+        #[case] oid_last_byte: u8,
+        #[case] private_key: &[u8],
+        #[case] derived_public_key: &[u8],
+    ) {
+        // Both RFC vectors end with an even octet, so 1 unused bit stays valid DER and isolates the unused-bit check.
+        let der = build_ed_pkcs8_v2_der(oid_last_byte, private_key, &[], 1, derived_public_key);
+
+        let error = PrivateKey::from_pkcs8(&der).unwrap_err();
+        assert!(matches!(error, KeyError::ED { .. }), "{error}");
+    }
+
+    #[rstest]
+    #[case::ed25519(ED25519_OID_LAST_BYTE, &RFC8032_ED25519_SEED, &RFC8032_ED25519_PUBLIC_KEY)]
+    #[case::x25519(X25519_OID_LAST_BYTE, &RFC7748_X25519_PRIVATE_KEY, &RFC7748_X25519_PUBLIC_KEY)]
+    fn ed_pkcs8_v2_with_smuggled_attributes_in_private_key_octet_string_is_rejected(
+        #[case] oid_last_byte: u8,
+        #[case] private_key: &[u8],
+        #[case] derived_public_key: &[u8],
+    ) {
+        // oracle: spec RFC 8410 §7
+        let mut mismatched_public_key = derived_public_key.to_vec();
+        mismatched_public_key[0] ^= 0x01;
+
+        let mut inner_private_key = vec![0x04, private_key.len() as u8];
+        inner_private_key.extend_from_slice(private_key);
+        // Trailing `[0]` tag + length covering the 35-byte `[1] publicKey` field.
+        inner_private_key.extend_from_slice(&[0xa0, 0x23]);
+
+        let mut body = vec![
+            0x02,
+            0x01,
+            0x01, // version = v2(1)
+            0x30,
+            0x05,
+            0x06,
+            0x03,
+            0x2b,
+            0x65,
+            oid_last_byte, // AlgorithmIdentifier
+            0x04,
+            inner_private_key.len() as u8, // privateKey OCTET STRING (36 bytes)
+        ];
+        body.extend_from_slice(&inner_private_key);
+        body.extend_from_slice(&[0x81, 0x21, 0x00]);
+        body.extend_from_slice(&mismatched_public_key);
+
+        let mut der = vec![0x30, body.len() as u8];
+        der.extend_from_slice(&body);
+
+        let error = PrivateKey::from_pkcs8(&der).unwrap_err();
+        assert!(matches!(error, KeyError::Asn1Deserialization { .. }), "{error}");
+    }
+
+    #[rstest]
+    #[case::ed25519(ED25519_OID_LAST_BYTE, &RFC8032_ED25519_SEED, &RFC8032_ED25519_PUBLIC_KEY)]
+    #[case::x25519(X25519_OID_LAST_BYTE, &RFC7748_X25519_PRIVATE_KEY, &RFC7748_X25519_PUBLIC_KEY)]
+    fn ed_pkcs8_v2_with_smuggled_fields_in_algorithm_identifier_is_rejected(
+        #[case] oid_last_byte: u8,
+        #[case] private_key: &[u8],
+        #[case] derived_public_key: &[u8],
+    ) {
+        // oracle: spec RFC 8410 §3
+        let mut mismatched_public_key = derived_public_key.to_vec();
+        mismatched_public_key[0] ^= 0x01;
+
+        let mut alg_body = vec![0x06, 0x03, 0x2b, 0x65, oid_last_byte, 0x04, 0x22, 0x04, 0x20];
+        alg_body.extend_from_slice(&[0x33; 32]);
+        // Smuggled `[0]` tag + length covering the real 36-byte `privateKey` and 35-byte `[1] publicKey`.
+        alg_body.extend_from_slice(&[0xa0, 0x47]);
+
+        let mut body = vec![0x02, 0x01, 0x01, 0x30, alg_body.len() as u8];
+        body.extend_from_slice(&alg_body);
+        body.extend_from_slice(&[0x04, 0x22, 0x04, private_key.len() as u8]);
+        body.extend_from_slice(private_key);
+        body.extend_from_slice(&[0x81, 0x21, 0x00]);
+        body.extend_from_slice(&mismatched_public_key);
+
+        let mut der = vec![0x30, body.len() as u8];
+        der.extend_from_slice(&body);
+
+        let error = PrivateKey::from_pkcs8(&der).unwrap_err();
+        assert!(matches!(error, KeyError::Asn1Deserialization { .. }), "{error}");
+    }
+
+    #[rstest]
+    #[case::ed448(ED448_OID_LAST_BYTE, &[0x11; 57], &[0x22; 57])]
+    #[case::x448(X448_OID_LAST_BYTE, &[0x11; 56], &[0x22; 56])]
+    fn unsupported_ed_pkcs8_v2_with_public_key_still_loads(
+        #[case] oid_last_byte: u8,
+        #[case] private_key: &[u8],
+        #[case] public_key: &[u8],
+    ) {
+        let der = build_ed_pkcs8_v2_der(oid_last_byte, private_key, &[], 0, public_key);
+
+        // oracle: mutant unsupported Ed448/X448 PKCS#8 v2 pass-through
+        let key = PrivateKey::from_pkcs8(&der).expect("unsupported Ed PKCS#8 v2 key should still load");
+        // oracle: property round-trip
+        assert_eq!(key.to_pkcs8().unwrap(), der);
     }
 }
