@@ -25,13 +25,12 @@ hmac = "0.13"
 sha1 = "0.11"
 
 aes = "0.9"
-block-padding = "0.4"
 cipher = "0.5"
-des = "0.9"
-cbc = "0.2"
-inout = "0.2"
+ecb = "0.2"
+cts = "0.7"
 rand = "0.10"
 rand_core = "0.10"
+zeroize = { version = "1.8", default-features = false, features = ["alloc"] }
 
 uuid = { version = "1.18", default-features = false, features = ["serde"] }
 oid = "0.2"
