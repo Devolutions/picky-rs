@@ -1,4 +1,3 @@
-use super::hmac_sha1_96_aes::truncate_mac;
 use super::{AES_BLOCK_SIZE, AES_MAC_SIZE, Aes, Confounder};
 use crate::crypto::{DecryptWithoutChecksum, KerberosCryptoError, KerberosCryptoResult};
 use aes::cipher::{Block, BlockModeDecrypt, Key, KeyInit, KeyIvInit};
@@ -45,9 +44,13 @@ pub fn decrypt_message<C: Aes>(
     hasher.update(ciphertext);
 
     // if (H1 != HMAC(Ki, P1)[1..h])
-    if truncate_mac(hasher) != checksum {
-        return Err(KerberosCryptoError::IntegrityCheck);
-    }
+    //
+    // UNTESTED: the comparison must take constant time, because its timing would otherwise help an attacker forge
+    // a checksum.
+    // When changing this, check that the checksum is not compared with `==` or `!=`.
+    hasher
+        .verify_truncated_left(&checksum)
+        .map_err(|_| KerberosCryptoError::IntegrityCheck)?;
 
     // [0..AES_BLOCK_SIZE] = the first block is a random confounder bytes.
     let (_, plaintext) = ciphertext

@@ -46,7 +46,8 @@ impl<C: Aes> Decryptor<C> {
     /// Decrypts `payload` in place without verifying the checksum.
     ///
     /// The confounder is fed into the checksum; feed the data the checksum covers with
-    /// [`Decryptor::checksum_update`] and compare [`Decryptor::checksum_finalize`] with the returned checksum.
+    /// [`Decryptor::checksum_update`] and compare [`Decryptor::checksum_finalize`] with the returned checksum
+    /// in constant time.
     pub fn decrypt_no_checksum<'a>(
         &mut self,
         payload: &'a mut [u8],
