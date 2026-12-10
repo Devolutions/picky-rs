@@ -658,7 +658,7 @@ mod tests {
         let encoded = picky_asn1_der::to_vec(&krb_cred).unwrap();
         assert_eq!(encoded.first(), Some(&0x76));
         assert_eq!(picky_asn1_der::from_bytes::<KrbCred>(&encoded).unwrap(), krb_cred);
-        assert_eq!(KRB_CRED_ENC_PART, 14);
+        assert_eq!(KRB_CRED_ENC_PART.get(), 14);
     }
 
     #[test]
