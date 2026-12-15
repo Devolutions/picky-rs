@@ -118,20 +118,86 @@ pub fn encoded_public_key(key: &PublicKey) -> Result<&[u8], KeyError> {
 
     match &spki.subject_public_key {
         picky_asn1_x509::PublicKey::Mldsa(bits) if is_mldsa44_ed25519 => {
-            let encoded = bits.0.payload_view();
-            if encoded.len() == PUBLIC_KEY_LENGTH {
-                Ok(encoded)
-            } else {
-                Err(KeyError::MlDsa {
+            // The BIT STRING contents start with the count of unused bits in its last octet (ITU-T X.690 §8.6.2.2).
+            // The key is whole octets, so that count must be 0.
+            // Reading the raw contents also keeps an empty BIT STRING from panicking in `payload_view`.
+            match bits.0.as_bytes().split_first() {
+                Some((0, encoded)) if encoded.len() == PUBLIC_KEY_LENGTH => Ok(encoded),
+                Some((0, encoded)) => Err(KeyError::MlDsa {
                     context: format!(
                         "ML-DSA-44 + Ed25519 public key is {} bytes, expected {PUBLIC_KEY_LENGTH}",
                         encoded.len()
                     ),
-                })
+                }),
+                Some((unused_bits, _)) => Err(KeyError::MlDsa {
+                    context: format!("ML-DSA-44 + Ed25519 public key has {unused_bits} unused bits, expected 0"),
+                }),
+                None => Err(KeyError::MlDsa {
+                    context: "ML-DSA-44 + Ed25519 public key BIT STRING has no contents".to_owned(),
+                }),
             }
         }
         _ => Err(KeyError::MlDsa {
             context: "not an ML-DSA-44 + Ed25519 public key".to_owned(),
         }),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rstest::rstest;
+
+    /// DER `SubjectPublicKeyInfo` for `id-MLDSA44-Ed25519-SHA512` whose BIT STRING holds `bit_string_contents`.
+    fn mldsa44_ed25519_spki_der(bit_string_contents: &[u8]) -> Vec<u8> {
+        fn der_length(length: usize) -> Vec<u8> {
+            match length {
+                0..0x80 => vec![length as u8],
+                0x80..0x100 => vec![0x81, length as u8],
+                _ => vec![0x82, (length >> 8) as u8, length as u8],
+            }
+        }
+
+        // SEQUENCE { OBJECT IDENTIFIER 1.3.6.1.5.5.7.6.39 }
+        let algorithm = [0x30, 0x0a, 0x06, 0x08, 0x2b, 0x06, 0x01, 0x05, 0x05, 0x07, 0x06, 0x27];
+
+        let mut bit_string = vec![0x03];
+        bit_string.extend(der_length(bit_string_contents.len()));
+        bit_string.extend_from_slice(bit_string_contents);
+
+        let mut der = vec![0x30];
+        der.extend(der_length(algorithm.len() + bit_string.len()));
+        der.extend_from_slice(&algorithm);
+        der.extend(bit_string);
+        der
+    }
+
+    fn bit_string_contents(unused_bits: u8, key_length: usize) -> Vec<u8> {
+        let mut contents = vec![unused_bits];
+        contents.resize(1 + key_length, 0xa5);
+        contents
+    }
+
+    #[test]
+    fn encoded_public_key_of_well_formed_spki_is_the_bit_string_payload() {
+        // oracle: spec ITU-T X.690 §8.6.2 and draft-miller-sshm-mldsa44-ed25519-composite-sigs-00 §4.1.1
+        let key = PublicKey::from_der(&mldsa44_ed25519_spki_der(&bit_string_contents(0, PUBLIC_KEY_LENGTH))).unwrap();
+
+        assert_eq!(encoded_public_key(&key).unwrap(), [0xa5; PUBLIC_KEY_LENGTH]);
+    }
+
+    #[rstest]
+    // oracle: spec ITU-T X.690 §8.6.2 (the contents always start with the unused-bits octet)
+    #[case::no_contents(Vec::new())]
+    // oracle: spec ITU-T X.690 §8.6.2.2 (a key of whole octets has 0 unused bits)
+    #[case::three_unused_bits(bit_string_contents(3, PUBLIC_KEY_LENGTH))]
+    // oracle: spec draft-miller-sshm-mldsa44-ed25519-composite-sigs-00 §4.1.1 (1312 + 32 bytes)
+    #[case::one_byte_short(bit_string_contents(0, PUBLIC_KEY_LENGTH - 1))]
+    // oracle: spec draft-miller-sshm-mldsa44-ed25519-composite-sigs-00 §4.1.1 (1312 + 32 bytes)
+    #[case::one_byte_long(bit_string_contents(0, PUBLIC_KEY_LENGTH + 1))]
+    fn encoded_public_key_of_malformed_spki_is_refused(#[case] contents: Vec<u8>) {
+        let key = PublicKey::from_der(&mldsa44_ed25519_spki_der(&contents)).unwrap();
+
+        assert!(matches!(encoded_public_key(&key), Err(KeyError::MlDsa { .. })));
     }
 }

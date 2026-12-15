@@ -99,6 +99,7 @@ AAXJx0RWF7EDQVJtlTfSrUCm+SSFoD0AAAAOdGVzdEBwaWNreS5jb20BAgMEBQ==
             publicRepr = publicKey.ToRepr();
         }
 
+        // oracle: reference OpenSSH 10.6p1 ssh-keygen (the key type name it writes)
         Assert.StartsWith("ssh-mldsa44-ed25519 ", publicRepr);
 
         using Pem pem = Pem.Parse(repr);

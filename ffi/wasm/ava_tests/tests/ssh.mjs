@@ -56,8 +56,12 @@ test("Generate and parse ED25519 SSH key", (t) => {
 // oracle: property round-trip
 test("Generate and parse ML-DSA-44 + Ed25519 SSH key", (t) => {
 	try {
-		const key = SshPrivateKey.generate_mldsa44_ed25519("test", "test@picky.com");
+		const key = SshPrivateKey.generate_mldsa44_ed25519(
+			"test",
+			"test@picky.com",
+		);
 		key_roundtrip(t, key);
+		// oracle: reference OpenSSH 10.6p1 ssh-keygen (the key type name it writes)
 		t.true(key.public_key().to_string().startsWith("ssh-mldsa44-ed25519 "));
 	} catch (e) {
 		if (typeof e.to_display === "undefined") {

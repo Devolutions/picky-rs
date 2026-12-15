@@ -872,7 +872,7 @@ pub mod tests {
         assert_eq!(private_key.to_pem().unwrap().data(), parse_pem(pem).unwrap().data());
     }
 
-    // oracle: spec draft-miller-sshm-mldsa44-ed25519-composite-sigs-00 §4.1
+    // oracle: mutant decoding without checking that the public key derives from the seed
     #[test]
     fn mldsa44_ed25519_key_whose_public_key_does_not_derive_from_its_seed_is_refused_when_read() {
         let result = decode_edited_mldsa44_ed25519_fixture(|data, inner_public_key| {
@@ -885,7 +885,7 @@ pub mod tests {
         );
     }
 
-    // oracle: spec draft-miller-sshm-mldsa44-ed25519-composite-sigs-00 §4.1
+    // oracle: mutant encoding without checking that the public key derives from the seed
     #[test]
     fn mldsa44_ed25519_key_whose_public_key_does_not_derive_from_its_seed_is_refused_when_written() {
         let mut private_key =
