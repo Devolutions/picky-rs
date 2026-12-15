@@ -1,3 +1,4 @@
+#nullable enable
 using System;
 
 namespace Devolutions.Picky;
@@ -11,8 +12,13 @@ public class PickyException : Exception
 {
     public PickyError Inner { get; }
 
-    public PickyException(PickyError inner) : base(
-        inner.ToDisplay()
+    public PickyException(PickyError inner) : this(inner, null)
+    {
+    }
+
+    public PickyException(PickyError inner, Exception? innerException) : base(
+        inner.ToDisplay(),
+        innerException
     )
     {
         Inner = inner;

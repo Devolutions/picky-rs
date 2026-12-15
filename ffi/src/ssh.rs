@@ -84,14 +84,12 @@ pub mod ffi {
         pub fn to_repr(&self, writeable: &mut DiplomatWrite) -> Result<(), Box<PickyError>> {
             let repr = self.0.to_string()?;
             writeable.write_str(&repr)?;
-            writeable.flush();
             Ok(())
         }
 
         #[diplomat::attr(auto, getter = "comment")]
         pub fn get_comment(&self, writeable: &mut DiplomatWrite) -> Result<(), Box<PickyError>> {
             writeable.write_str(&self.0.comment)?;
-            writeable.flush();
             Ok(())
         }
 
@@ -227,21 +225,18 @@ pub mod ffi {
         pub fn to_repr(&self, writeable: &mut DiplomatWrite) -> Result<(), Box<PickyError>> {
             let repr = zeroize::Zeroizing::new(self.0.to_string()?);
             writeable.write_str(&repr)?;
-            writeable.flush();
             Ok(())
         }
 
         #[diplomat::attr(auto, getter = "cipher_name")]
         pub fn get_cipher_name(&self, writeable: &mut DiplomatWrite) -> Result<(), Box<PickyError>> {
             writeable.write_str(&self.0.cipher_name)?;
-            writeable.flush();
             Ok(())
         }
 
         #[diplomat::attr(auto, getter = "comment")]
         pub fn get_comment(&self, writeable: &mut DiplomatWrite) -> Result<(), Box<PickyError>> {
             writeable.write_str(&self.0.comment)?;
-            writeable.flush();
             Ok(())
         }
 
@@ -366,7 +361,6 @@ pub mod ffi {
         pub fn to_repr(&self, writeable: &mut DiplomatWrite) -> Result<(), Box<PickyError>> {
             let repr = self.0.to_string()?;
             writeable.write_str(&repr)?;
-            writeable.flush();
             Ok(())
         }
 
@@ -403,14 +397,12 @@ pub mod ffi {
         #[diplomat::attr(auto, getter = "key_id")]
         pub fn get_key_id(&self, writeable: &mut DiplomatWrite) -> Result<(), Box<PickyError>> {
             writeable.write_str(&self.0.key_id)?;
-            writeable.flush();
             Ok(())
         }
 
         #[diplomat::attr(auto, getter = "comment")]
         pub fn get_comment(&self, writeable: &mut DiplomatWrite) -> Result<(), Box<PickyError>> {
             writeable.write_str(&self.0.comment)?;
-            writeable.flush();
             Ok(())
         }
     }

@@ -21,4 +21,16 @@ internal partial struct DiplomatResultPemPickyError
     public DiplomatBool IsOk;
     public unsafe Pem* Ok => IsOk ? _inner.ok : throw new InvalidOperationException("Result does not contain Ok value");
     public unsafe PickyError* Err => !IsOk ? _inner.err : throw new InvalidOperationException("Result does not contain Err value");
+
+    internal static unsafe DiplomatResultPemPickyError FromOk(Pem* ok) => new DiplomatResultPemPickyError
+    {
+        _inner = new InnerUnion { ok = ok },
+        IsOk = true,
+    };
+
+    internal static unsafe DiplomatResultPemPickyError FromErr(PickyError* err) => new DiplomatResultPemPickyError
+    {
+        _inner = new InnerUnion { err = err },
+        IsOk = false,
+    };
 }

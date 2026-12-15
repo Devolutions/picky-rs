@@ -90,7 +90,6 @@ pub mod ffi {
             let password_hash = self.0.hash_password_with_salt(password.as_bytes(), &salt)?.to_string();
 
             writeable.write_str(&password_hash)?;
-            writeable.flush();
 
             Ok(())
         }

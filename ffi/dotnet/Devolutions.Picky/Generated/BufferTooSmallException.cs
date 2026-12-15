@@ -1,3 +1,4 @@
+#nullable enable
 using System;
 
 namespace Devolutions.Picky;
@@ -11,8 +12,13 @@ public class BufferTooSmallException : Exception
 {
     public BufferTooSmallError Inner { get; }
 
-    public BufferTooSmallException(BufferTooSmallError inner) : base(
-        inner.ToDisplay()
+    public BufferTooSmallException(BufferTooSmallError inner) : this(inner, null)
+    {
+    }
+
+    public BufferTooSmallException(BufferTooSmallError inner, Exception? innerException) : base(
+        inner.ToDisplay(),
+        innerException
     )
     {
         Inner = inner;

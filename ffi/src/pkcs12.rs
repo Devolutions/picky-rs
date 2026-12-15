@@ -174,8 +174,6 @@ pub mod ffi {
                 writeable.write_str(&name)?;
             }
 
-            writeable.flush();
-
             Ok(())
         }
     }

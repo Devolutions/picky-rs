@@ -19,4 +19,15 @@ internal partial struct DiplomatResultVoidPickyError
 
     public DiplomatBool IsOk;
     public unsafe PickyError* Err => !IsOk ? _inner.err : throw new InvalidOperationException("Result does not contain Err value");
+
+    internal static DiplomatResultVoidPickyError FromOk() => new DiplomatResultVoidPickyError
+    {
+        IsOk = true,
+    };
+
+    internal static unsafe DiplomatResultVoidPickyError FromErr(PickyError* err) => new DiplomatResultVoidPickyError
+    {
+        _inner = new InnerUnion { err = err },
+        IsOk = false,
+    };
 }

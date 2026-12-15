@@ -19,4 +19,15 @@ internal partial struct DiplomatResultVoidBufferTooSmallError
 
     public DiplomatBool IsOk;
     public unsafe BufferTooSmallError* Err => !IsOk ? _inner.err : throw new InvalidOperationException("Result does not contain Err value");
+
+    internal static DiplomatResultVoidBufferTooSmallError FromOk() => new DiplomatResultVoidBufferTooSmallError
+    {
+        IsOk = true,
+    };
+
+    internal static unsafe DiplomatResultVoidBufferTooSmallError FromErr(BufferTooSmallError* err) => new DiplomatResultVoidBufferTooSmallError
+    {
+        _inner = new InnerUnion { err = err },
+        IsOk = false,
+    };
 }
