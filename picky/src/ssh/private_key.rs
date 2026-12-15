@@ -2,6 +2,7 @@ use crate::key::{EcCurve, EdAlgorithm, KeyError, PrivateKey, PrivateKeyKind, Pub
 use crate::pem::{Pem, PemError, parse_pem};
 use crate::ssh::decode::{SshComplexTypeDecode, SshReadExt};
 use crate::ssh::encode::SshComplexTypeEncode;
+use crate::ssh::mldsa44_ed25519::MlDsa44Ed25519Seed;
 use crate::ssh::public_key::{SshBasePublicKey, SshPublicKey, SshPublicKeyError};
 
 use aes::cipher::block_padding::NoPadding;
@@ -68,6 +69,8 @@ pub enum SshPrivateKeyError {
     RsaPrimeIsZero,
     #[error("RSA second prime invert mod first prime failed")]
     RsaSecondPrimeInvertModFirstPrimeFailed,
+    #[error("private key does not match its public key")]
+    PublicKeyMismatch,
 }
 
 #[derive(Debug, Eq, PartialEq, Clone, Default)]
@@ -112,6 +115,12 @@ pub enum SshBasePrivateKey {
         flags: u8,
         handle: Vec<u8>,
     },
+    /// Hybrid post-quantum `ssh-mldsa44-ed25519` key.
+    MlDsa44Ed25519 {
+        /// INVARIANT: equals `seed.public_key()`; decoding and encoding refuse a key that breaks it.
+        public_key: PublicKey,
+        seed: MlDsa44Ed25519Seed,
+    },
 }
 
 impl SshBasePrivateKey {
@@ -136,6 +145,9 @@ impl SshBasePrivateKey {
                 base_key: public_key.clone(),
                 application: application.clone(),
             },
+            SshBasePrivateKey::MlDsa44Ed25519 { public_key, .. } => {
+                SshBasePublicKey::MlDsa44Ed25519(public_key.clone())
+            }
         };
 
         Ok(key)
@@ -178,6 +190,25 @@ impl SshPrivateKey {
         )
     }
 
+    /// Generates a hybrid post-quantum `ssh-mldsa44-ed25519` key, which OpenSSH accepts from version 10.6.
+    pub fn generate_mldsa44_ed25519(
+        passphrase: Option<String>,
+        comment: Option<String>,
+    ) -> Result<Self, SshPrivateKeyError> {
+        let seed = MlDsa44Ed25519Seed::generate()?;
+        let public_key = seed.public_key();
+
+        Ok(SshPrivateKey::h_new(
+            SshBasePrivateKey::MlDsa44Ed25519 {
+                public_key: public_key.clone(),
+                seed,
+            },
+            SshBasePublicKey::MlDsa44Ed25519(public_key),
+            passphrase,
+            comment,
+        ))
+    }
+
     pub fn from_pem(pem: &Pem, passphrase: Option<String>) -> Result<Self, SshPrivateKeyError> {
         SshPrivateKey::decode(&mut pem.data(), passphrase)
     }
@@ -215,7 +246,9 @@ impl SshPrivateKey {
             SshBasePrivateKey::Rsa(key) => Some(key),
             SshBasePrivateKey::Ec(key) => Some(key),
             SshBasePrivateKey::Ed(key) => Some(key),
-            SshBasePrivateKey::SkEcdsaSha2NistP256 { .. } | SshBasePrivateKey::SkEd25519 { .. } => None,
+            SshBasePrivateKey::SkEcdsaSha2NistP256 { .. }
+            | SshBasePrivateKey::SkEd25519 { .. }
+            | SshBasePrivateKey::MlDsa44Ed25519 { .. } => None,
         }
     }
 
@@ -224,25 +257,6 @@ impl SshPrivateKey {
         passphrase: Option<String>,
         comment: Option<String>,
     ) -> Result<SshPrivateKey, SshPrivateKeyError> {
-        let (kdf, cipher_name) = match &passphrase {
-            Some(_) => {
-                let mut salt: Vec<u8> = Vec::new();
-                let rounds = 16;
-                let mut rnd = rand::rng();
-                for _ in 0..rounds {
-                    salt.push(rnd.random::<u8>());
-                }
-
-                let kdf = Kdf {
-                    name: BCRYPT.to_owned(),
-                    option: KdfOption { salt, rounds },
-                };
-
-                (kdf, String::new())
-            }
-            None => (Kdf::default(), NONE.to_owned()),
-        };
-
         let public_key = private_key.to_public_key()?;
 
         let (public, private) = match private_key.as_kind() {
@@ -263,20 +277,46 @@ impl SshPrivateKey {
             }
         };
 
-        let public_key = SshPublicKey {
-            inner_key: public,
-            comment: String::new(),
+        Ok(SshPrivateKey::h_new(private, public, passphrase, comment))
+    }
+
+    fn h_new(
+        base_key: SshBasePrivateKey,
+        base_public_key: SshBasePublicKey,
+        passphrase: Option<String>,
+        comment: Option<String>,
+    ) -> SshPrivateKey {
+        let (kdf, cipher_name) = match &passphrase {
+            Some(_) => {
+                let mut salt: Vec<u8> = Vec::new();
+                let rounds = 16;
+                let mut rnd = rand::rng();
+                for _ in 0..rounds {
+                    salt.push(rnd.random::<u8>());
+                }
+
+                let kdf = Kdf {
+                    name: BCRYPT.to_owned(),
+                    option: KdfOption { salt, rounds },
+                };
+
+                (kdf, String::new())
+            }
+            None => (Kdf::default(), NONE.to_owned()),
         };
 
-        Ok(SshPrivateKey {
+        SshPrivateKey {
             cipher_name,
             kdf,
-            base_key: private,
-            public_key,
+            base_key,
+            public_key: SshPublicKey {
+                inner_key: base_public_key,
+                comment: String::new(),
+            },
             check: 0,
             comment: comment.unwrap_or_default(),
             passphrase,
-        })
+        }
     }
 
     fn decode(mut stream: impl Read, passphrase: Option<String>) -> Result<Self, SshPrivateKeyError>
@@ -419,9 +459,11 @@ pub mod tests {
     use super::*;
     use crate::key::ec::EcdsaKeypair;
     use crate::key::ed::EdKeypair;
+    use crate::ssh::mldsa44_ed25519;
     use crate::ssh::private_key::SshPrivateKey;
     use rsa::PrivateKey as RsaPrivateKey;
     use rstest::rstest;
+    use std::str::FromStr as _;
 
     #[test]
     fn decode_without_passphrase_2048() {
@@ -802,5 +844,123 @@ pub mod tests {
         algorithm
             .verify(&key.to_public_key().unwrap(), b"message", &signature)
             .unwrap();
+    }
+
+    // oracle: reference OpenSSH 10.6p1 ssh-keygen
+    #[rstest]
+    #[case::unencrypted(
+        picky_test_data::SSH_PRIVATE_KEY_MLDSA44_ED25519,
+        None,
+        picky_test_data::SSH_PUBLIC_KEY_MLDSA44_ED25519
+    )]
+    #[case::encrypted(
+        picky_test_data::SSH_PRIVATE_KEY_MLDSA44_ED25519_ENCRYPTED,
+        Some("picky-test-passphrase"),
+        picky_test_data::SSH_PUBLIC_KEY_MLDSA44_ED25519_ENCRYPTED
+    )]
+    fn mldsa44_ed25519_openssh_key_roundtrip(
+        #[case] pem: &str,
+        #[case] passphrase: Option<&str>,
+        #[case] openssh_public_key: &str,
+    ) {
+        let private_key = SshPrivateKey::from_pem_str(pem, passphrase.map(str::to_owned)).unwrap();
+
+        // OpenSSH derived its public key from the same seeds, so it must equal the one derived here.
+        let openssh_public_key = SshPublicKey::from_str(openssh_public_key).unwrap();
+        assert_eq!(private_key.public_key().inner_key, openssh_public_key.inner_key);
+        // OpenSSH wraps PEM lines at 70 characters and picky at 64, so compare the encoded bytes.
+        assert_eq!(private_key.to_pem().unwrap().data(), parse_pem(pem).unwrap().data());
+    }
+
+    // oracle: mutant decoding without checking that the public key derives from the seed
+    #[test]
+    fn mldsa44_ed25519_key_whose_public_key_does_not_derive_from_its_seed_is_refused_when_read() {
+        let result = decode_edited_mldsa44_ed25519_fixture(|data, inner_public_key| {
+            data[inner_public_key + mldsa44_ed25519::PUBLIC_KEY_LENGTH - 1] ^= 1;
+        });
+
+        assert!(
+            matches!(result, Err(SshPrivateKeyError::PublicKeyMismatch)),
+            "{result:?}"
+        );
+    }
+
+    // oracle: mutant encoding without checking that the public key derives from the seed
+    #[test]
+    fn mldsa44_ed25519_key_whose_public_key_does_not_derive_from_its_seed_is_refused_when_written() {
+        let mut private_key =
+            SshPrivateKey::from_pem_str(picky_test_data::SSH_PRIVATE_KEY_MLDSA44_ED25519, None).unwrap();
+        let SshBasePrivateKey::MlDsa44Ed25519 { seed, .. } = &mut private_key.base_key else {
+            panic!("expected an ML-DSA-44 + Ed25519 key");
+        };
+        *seed = MlDsa44Ed25519Seed::from_bytes(&[7; mldsa44_ed25519::SEED_LENGTH]);
+
+        let result = private_key.to_string();
+
+        assert!(
+            matches!(result, Err(SshPrivateKeyError::PublicKeyMismatch)),
+            "{result:?}"
+        );
+    }
+
+    // oracle: spec draft-miller-sshm-mldsa44-ed25519-composite-sigs-00 §4.1.2
+    #[rstest]
+    #[case::one_byte_longer(65)]
+    #[case::declared_4_gib(u32::MAX)]
+    fn mldsa44_ed25519_key_whose_seed_is_not_64_bytes_is_refused(#[case] declared_length: u32) {
+        let result = decode_edited_mldsa44_ed25519_fixture(|data, inner_public_key| {
+            let seed_length = inner_public_key + mldsa44_ed25519::PUBLIC_KEY_LENGTH;
+            data[seed_length..seed_length + 4].copy_from_slice(&declared_length.to_be_bytes());
+        });
+
+        assert!(
+            matches!(result, Err(SshPrivateKeyError::InvalidKeyFormat)),
+            "{result:?}"
+        );
+    }
+
+    // oracle: property round-trip
+    #[test]
+    fn mldsa44_ed25519_generated_key_roundtrip() {
+        let private_key =
+            SshPrivateKey::generate_mldsa44_ed25519(Some("123".to_owned()), Some("comment".to_owned())).unwrap();
+
+        let parsed = SshPrivateKey::from_pem_str(&private_key.to_string().unwrap(), Some("123".to_owned())).unwrap();
+
+        assert_eq!(parsed.base_key(), private_key.base_key());
+        assert_eq!(parsed.public_key().inner_key, private_key.public_key().inner_key);
+        assert_eq!(parsed.comment, "comment");
+    }
+
+    // oracle: mutant Debug printing the seed bytes
+    #[test]
+    fn mldsa44_ed25519_seed_is_not_printed() {
+        let seed = MlDsa44Ed25519Seed::from_bytes(&[0xAB; mldsa44_ed25519::SEED_LENGTH]);
+
+        assert_eq!(format!("{seed:?}"), "MlDsa44Ed25519Seed(..)");
+    }
+
+    /// Decodes the unencrypted OpenSSH ML-DSA-44 + Ed25519 test key after `edit` changed its bytes.
+    ///
+    /// `edit` receives the offset of the public key copy inside the private section, which the seed's length field
+    /// follows.
+    fn decode_edited_mldsa44_ed25519_fixture(
+        edit: impl FnOnce(&mut Vec<u8>, usize),
+    ) -> Result<SshPrivateKey, SshPrivateKeyError> {
+        let public_key = SshPublicKey::from_str(picky_test_data::SSH_PUBLIC_KEY_MLDSA44_ED25519).unwrap();
+        let public_key = mldsa44_ed25519::encoded_public_key(public_key.inner_key()).unwrap();
+
+        let mut data = parse_pem(picky_test_data::SSH_PRIVATE_KEY_MLDSA44_ED25519)
+            .unwrap()
+            .data()
+            .to_vec();
+        let inner_public_key = data
+            .windows(public_key.len())
+            .rposition(|window| window == public_key)
+            .unwrap();
+
+        edit(&mut data, inner_public_key);
+
+        SshPrivateKey::from_pem(&Pem::new(SSH_PRIVATE_KEY_LABEL, data), None)
     }
 }

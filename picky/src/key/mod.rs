@@ -53,6 +53,10 @@ pub enum KeyError {
     #[error("ED error: {context}")]
     ED { context: String },
 
+    /// ML-DSA error
+    #[error("ML-DSA error: {context}")]
+    MlDsa { context: String },
+
     /// invalid PEM label error
     #[error("invalid PEM label: {label}")]
     InvalidPemLabel { label: String },

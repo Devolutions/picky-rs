@@ -44,6 +44,11 @@ impl PuttyPrivateKey {
             SshBasePrivateKey::SkEcdsaSha2NistP256 { .. } | SshBasePrivateKey::SkEd25519 { .. } => {
                 return Err(PuttyError::NotSupported { feature: "SK keys" });
             }
+            SshBasePrivateKey::MlDsa44Ed25519 { .. } => {
+                return Err(PuttyError::NotSupported {
+                    feature: "ML-DSA-44 + Ed25519 keys",
+                });
+            }
         };
 
         Ok(SshPrivateKey::h_picky_private_key_to_ssh_private_key(
@@ -70,6 +75,9 @@ impl PuttyBasePrivateKey {
                 // Putty does not support SK keys
                 Err(PuttyError::NotSupported { feature: "SK keys" })
             }
+            SshBasePrivateKey::MlDsa44Ed25519 { .. } => Err(PuttyError::NotSupported {
+                feature: "ML-DSA-44 + Ed25519 keys",
+            }),
             SshBasePrivateKey::Rsa(key) => {
                 let mut rsa_key = RsaPrivateKey::try_from(key)?;
 
@@ -232,6 +240,11 @@ impl PuttyBasePrivateKey {
             SshBasePrivateKey::Ed(key) => key,
             SshBasePrivateKey::SkEcdsaSha2NistP256 { .. } | SshBasePrivateKey::SkEd25519 { .. } => {
                 return Err(PuttyError::NotSupported { feature: "SK keys" });
+            }
+            SshBasePrivateKey::MlDsa44Ed25519 { .. } => {
+                return Err(PuttyError::NotSupported {
+                    feature: "ML-DSA-44 + Ed25519 keys",
+                });
             }
         };
 

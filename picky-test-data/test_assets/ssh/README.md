@@ -90,3 +90,20 @@ while :; do
     is_wanted_key ed25519_v2_short_secret.ppk ppk-ed25519-short && break
 done
 ```
+
+# Hybrid post-quantum keys
+
+`ssh_key_mldsa44_ed25519` and `ssh_encrypted_key_mldsa44_ed25519` are `ssh-mldsa44-ed25519` keys, with their `.pub` files kept byte-identical to what `ssh-keygen` wrote.
+They come from `ssh-keygen` of OpenSSH 10.6p1, built from the release tarball, on Ubuntu 24.04:
+
+```sh
+ssh-keygen -q -t mldsa44-ed25519 -N "" -C picky-test-plain -f ssh_key_mldsa44_ed25519
+ssh-keygen -q -t mldsa44-ed25519 -N "picky-test-passphrase" -C picky-test-encrypted -f ssh_encrypted_key_mldsa44_ed25519
+```
+
+`ssh-keygen -l` reports these fingerprints for them:
+
+| Key | SHA256 | MD5 |
+|---|---|---|
+| `ssh_key_mldsa44_ed25519` | `irBpyePQm8lkwL+C1dkxajNNskSAtpUaBq7o7JQWiVo` | `31:c4:b8:7d:d2:ee:94:47:4e:1b:9f:93:cb:e6:fa:54` |
+| `ssh_encrypted_key_mldsa44_ed25519` | `jC/96XUY4GwT72aDlxEfMAOpGJs2ifKD3NvFNA3/hVA` | `33:c6:f0:9d:68:c2:7f:2f:1e:f9:ae:19:48:8b:00:0d` |

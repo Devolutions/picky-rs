@@ -700,6 +700,11 @@ impl SshCertificateBuilder {
                     buff.write_ssh_bytes(ed.data())?;
                     buff.write_ssh_string(application)?;
                 }
+                SshBasePublicKey::MlDsa44Ed25519(_) => {
+                    return Err(SshCertificateGenerationError::UnsupportedCertificateKeyType(
+                        "ssh-mldsa44-ed25519-cert".to_owned(),
+                    ));
+                }
             };
 
             buff.write_u64::<BigEndian>(serial)
@@ -795,6 +800,11 @@ impl SshCertificateBuilder {
             SshBasePrivateKey::SkEcdsaSha2NistP256 { .. } => {
                 return Err(SshCertificateGenerationError::IncorrectSignatureAlgorithm(
                     "Signing with sk-ecdsa keys is not supported".to_owned(),
+                ));
+            }
+            SshBasePrivateKey::MlDsa44Ed25519 { .. } => {
+                return Err(SshCertificateGenerationError::IncorrectSignatureAlgorithm(
+                    "Signing with ssh-mldsa44-ed25519 keys is not supported".to_owned(),
                 ));
             }
         };
@@ -1066,5 +1076,51 @@ pub mod tests {
             cert.unwrap_err(),
             SshCertificateGenerationError::HostCertificateExtensions
         ));
+    }
+
+    // oracle: mutant certificate built for an ML-DSA-44 + Ed25519 key under another key type
+    #[test]
+    fn certificate_for_mldsa44_ed25519_key_is_refused() {
+        let mldsa_key = SshPrivateKey::from_pem_str(picky_test_data::SSH_PRIVATE_KEY_MLDSA44_ED25519, None).unwrap();
+        let ca_key = SshPrivateKey::from_pem_str(picky_test_data::SSH_PRIVATE_KEY_ED25519, None).unwrap();
+
+        let result = mldsa44_ed25519_certificate_builder(mldsa_key.public_key().clone(), ca_key).build();
+
+        assert!(
+            matches!(
+                result,
+                Err(SshCertificateGenerationError::UnsupportedCertificateKeyType(_))
+            ),
+            "{result:?}"
+        );
+    }
+
+    // oracle: mutant certificate signed with an ML-DSA-44 + Ed25519 key
+    #[test]
+    fn certificate_signed_with_mldsa44_ed25519_key_is_refused() {
+        let mldsa_key = SshPrivateKey::from_pem_str(picky_test_data::SSH_PRIVATE_KEY_MLDSA44_ED25519, None).unwrap();
+        let subject_key = SshPrivateKey::from_pem_str(picky_test_data::SSH_PRIVATE_KEY_ED25519, None).unwrap();
+
+        let result = mldsa44_ed25519_certificate_builder(subject_key.public_key().clone(), mldsa_key).build();
+
+        assert!(
+            matches!(
+                result,
+                Err(SshCertificateGenerationError::IncorrectSignatureAlgorithm(_))
+            ),
+            "{result:?}"
+        );
+    }
+
+    fn mldsa44_ed25519_certificate_builder(key: SshPublicKey, signature_key: SshPrivateKey) -> SshCertificateBuilder {
+        let certificate_builder = SshCertificateBuilder::init();
+        certificate_builder.cert_key_type(SshCertKeyType::SshEd25519V01);
+        certificate_builder.key(key);
+        certificate_builder.cert_type(SshCertType::Host);
+        let now_timestamp = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs();
+        certificate_builder.valid_after(now_timestamp);
+        certificate_builder.valid_before(now_timestamp + 600);
+        certificate_builder.signature_key(signature_key);
+        certificate_builder
     }
 }

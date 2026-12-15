@@ -1,11 +1,12 @@
 use crate::key::ec::{EcComponent, EcCurve, NamedEcCurve};
 use crate::key::ed::NamedEdAlgorithm;
-use crate::key::{EdAlgorithm, PrivateKey, PublicKey};
+use crate::key::{EdAlgorithm, KeyError, PrivateKey, PublicKey};
 use crate::ssh::certificate::{
     SshCertKeyType, SshCertType, SshCertTypeError, SshCertificate, SshCertificateError, SshCriticalOption,
     SshCriticalOptionError, SshCriticalOptionType, SshExtension, SshExtensionError, SshExtensionType, SshSignature,
     SshSignatureError, SshSignatureFormat, Timestamp,
 };
+use crate::ssh::mldsa44_ed25519::{self, MlDsa44Ed25519Seed};
 use crate::ssh::private_key::{KdfOption, SshBasePrivateKey, SshPrivateKeyError};
 use crate::ssh::public_key::{SshBasePublicKey, SshPublicKey, SshPublicKeyError};
 use crate::ssh::{Base64Reader, SSH_COMBO_ED25519_KEY_LENGTH, key_type, read_until_linebreak, read_until_whitespace};
@@ -17,6 +18,7 @@ use crypto_bigint::BoxedUint;
 use picky_asn1_x509::oid::ObjectIdentifier;
 use picky_asn1_x509::oids;
 use std::io::{self, Cursor, Read};
+use zeroize::Zeroizing;
 
 pub trait SshReadExt {
     type Error;
@@ -228,9 +230,40 @@ impl SshComplexTypeDecode for SshBasePublicKey {
 
                 Ok(SshBasePublicKey::SkEd25519 { base_key, application })
             }
+            key_type::MLDSA44_ED25519 => {
+                let mut encoded = [0u8; mldsa44_ed25519::PUBLIC_KEY_LENGTH];
+                if !read_ssh_fixed_bytes(&mut stream, &mut encoded)? {
+                    return Err(KeyError::MlDsa {
+                        context: format!(
+                            "ML-DSA-44 + Ed25519 public key is not {} bytes",
+                            mldsa44_ed25519::PUBLIC_KEY_LENGTH
+                        ),
+                    }
+                    .into());
+                }
+
+                Ok(SshBasePublicKey::MlDsa44Ed25519(
+                    mldsa44_ed25519::public_key_from_encoded(&encoded)?,
+                ))
+            }
             _ => Err(SshPublicKeyError::UnknownKeyType),
         }
     }
+}
+
+/// Reads an SSH `string` into `buffer`, whose length it must have.
+///
+/// Returns `false` when the declared length differs, without reading the data or allocating for the declared length,
+/// which comes from the untrusted input.
+fn read_ssh_fixed_bytes(stream: &mut impl Read, buffer: &mut [u8]) -> io::Result<bool> {
+    let declared = stream.read_u32::<BigEndian>()?;
+
+    if usize::try_from(declared).ok() != Some(buffer.len()) {
+        return Ok(false);
+    }
+
+    stream.read_exact(buffer)?;
+    Ok(true)
 }
 
 fn decode_ed25519_public_key_body_impl(
@@ -290,7 +323,8 @@ impl SshComplexTypeDecode for SshPublicKey {
             | key_type::ECDSA_SHA2_NIST_P521
             | key_type::ED25519
             | key_type::SK_ECDSA_SHA2_NIST_P256
-            | key_type::SK_ED25519 => {
+            | key_type::SK_ED25519
+            | key_type::MLDSA44_ED25519 => {
                 read_until_whitespace(&mut stream, &mut buffer)?;
                 let mut slice = buffer.as_slice();
                 let decoder = Base64Reader::new(&mut slice, &general_purpose::STANDARD);
@@ -400,6 +434,27 @@ impl SshComplexTypeDecode for SshBasePrivateKey {
                     flags,
                     handle,
                 })
+            }
+            key_type::MLDSA44_ED25519 => {
+                let mut encoded_public_key = [0u8; mldsa44_ed25519::PUBLIC_KEY_LENGTH];
+                if !read_ssh_fixed_bytes(&mut stream, &mut encoded_public_key)? {
+                    return Err(SshPrivateKeyError::InvalidKeyFormat);
+                }
+                let public_key = mldsa44_ed25519::public_key_from_encoded(&encoded_public_key)?;
+
+                let mut seed = Zeroizing::new([0u8; mldsa44_ed25519::SEED_LENGTH]);
+                if !read_ssh_fixed_bytes(&mut stream, seed.as_mut_slice())? {
+                    return Err(SshPrivateKeyError::InvalidKeyFormat);
+                }
+                let seed = MlDsa44Ed25519Seed::from_bytes(&seed);
+
+                // The public key derives from the seed, so a stored public key that differs from it means the
+                // file is corrupt or was tampered with.
+                if seed.public_key() != public_key {
+                    return Err(SshPrivateKeyError::PublicKeyMismatch);
+                }
+
+                Ok(SshBasePrivateKey::MlDsa44Ed25519 { public_key, seed })
             }
             key_type => Err(SshPrivateKeyError::UnsupportedKeyType(key_type.to_owned())),
         }

@@ -40,6 +40,16 @@ impl SshPrivateKey {
         Ok(Self(key))
     }
 
+    /// Generates a new hybrid post-quantum `ssh-mldsa44-ed25519` SSH private key, which OpenSSH accepts from
+    /// version 10.6
+    pub fn generate_mldsa44_ed25519(
+        passphrase: Option<String>,
+        comment: Option<String>,
+    ) -> Result<SshPrivateKey, SshPrivateKeyError> {
+        let key = picky::ssh::private_key::SshPrivateKey::generate_mldsa44_ed25519(passphrase, comment)?;
+        Ok(Self(key))
+    }
+
     /// Parses SSH private key from PEM object
     pub fn from_pem(pem: &Pem, passphrase: Option<String>) -> Result<SshPrivateKey, SshPrivateKeyError> {
         let key = picky::ssh::private_key::SshPrivateKey::from_pem(&pem.0, passphrase)?;

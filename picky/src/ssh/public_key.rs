@@ -16,7 +16,7 @@ pub enum SshPublicKeyError {
     RsaError(#[from] rsa::errors::Error),
     #[error(transparent)]
     Base64DecodeError(#[from] base64::DecodeError),
-    #[error("Unknown key type. We only support RSA")]
+    #[error("Unknown key type")]
     UnknownKeyType,
     #[error(transparent)]
     KeyError(#[from] KeyError),
@@ -49,6 +49,8 @@ pub enum SshBasePublicKey {
         base_key: PublicKey,
         application: String,
     },
+    /// Hybrid post-quantum `ssh-mldsa44-ed25519` key, an `id-MLDSA44-Ed25519-SHA512` composite public key
+    MlDsa44Ed25519(PublicKey),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -71,6 +73,7 @@ impl SshPublicKey {
             SshBasePublicKey::Ed(key) => key,
             SshBasePublicKey::SkEcdsaSha2NistP256 { base_key, .. } => base_key,
             SshBasePublicKey::SkEd25519 { base_key, .. } => base_key,
+            SshBasePublicKey::MlDsa44Ed25519(key) => key,
         }
     }
 
@@ -305,5 +308,53 @@ mod tests {
         let public_key = SshPublicKey::from_str(ssh_public_key).unwrap();
 
         assert_eq!(public_key.comment, "test using several words");
+    }
+
+    // oracle: reference OpenSSH 10.6p1 ssh-keygen -l
+    #[rstest]
+    #[case::unencrypted_key(
+        picky_test_data::SSH_PUBLIC_KEY_MLDSA44_ED25519,
+        "irBpyePQm8lkwL+C1dkxajNNskSAtpUaBq7o7JQWiVo",
+        "31c4b87dd2ee94474e1b9f93cbe6fa54"
+    )]
+    #[case::encrypted_key(
+        picky_test_data::SSH_PUBLIC_KEY_MLDSA44_ED25519_ENCRYPTED,
+        "jC/96XUY4GwT72aDlxEfMAOpGJs2ifKD3NvFNA3/hVA",
+        "33c6f09d68c27f2f1ef9ae19488b000d"
+    )]
+    fn mldsa44_ed25519_public_key_matches_ssh_keygen(#[case] openssh: &str, #[case] sha256: &str, #[case] md5: &str) {
+        let public_key = SshPublicKey::from_str(openssh).unwrap();
+
+        // picky ends the line with CRLF, ssh-keygen with LF.
+        assert_eq!(public_key.to_string().unwrap().trim_end(), openssh.trim_end());
+        assert_eq!(STANDARD_NO_PAD.encode(public_key.fingerprint_sha256().unwrap()), sha256);
+        assert_eq!(hex::encode(public_key.fingerprint_md5().unwrap()), md5);
+    }
+
+    // oracle: spec draft-miller-sshm-mldsa44-ed25519-composite-sigs-00 §4.1.1
+    #[rstest]
+    #[case::thirty_two_bytes(32, 32)]
+    #[case::one_byte_short(1343, 1343)]
+    #[case::declared_4_gib_with_no_data(u32::MAX, 0)]
+    fn mldsa44_ed25519_public_key_that_is_not_1344_bytes_is_refused(
+        #[case] declared_length: u32,
+        #[case] data_length: usize,
+    ) {
+        let mut blob = Vec::new();
+        blob.extend_from_slice(&19u32.to_be_bytes());
+        blob.extend_from_slice(b"ssh-mldsa44-ed25519");
+        blob.extend_from_slice(&declared_length.to_be_bytes());
+        blob.resize(blob.len() + data_length, 1);
+        let openssh = format!(
+            "ssh-mldsa44-ed25519 {} test",
+            base64::engine::general_purpose::STANDARD.encode(blob)
+        );
+
+        let result = SshPublicKey::from_str(&openssh);
+
+        assert!(
+            matches!(result, Err(SshPublicKeyError::KeyError(KeyError::MlDsa { .. }))),
+            "{result:?}"
+        );
     }
 }

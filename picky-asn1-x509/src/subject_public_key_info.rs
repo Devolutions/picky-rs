@@ -64,6 +64,14 @@ impl SubjectPublicKeyInfo {
             subject_public_key: PublicKey::Ed(point.into()),
         }
     }
+
+    /// Creates an ML-DSA or composite ML-DSA key; `algorithm` tells which, and `public_key` holds the raw key bytes.
+    pub fn new_mldsa_key(algorithm: ObjectIdentifier, public_key: BitString) -> Self {
+        Self {
+            algorithm: AlgorithmIdentifier::new_unchecked(algorithm, AlgorithmIdentifierParameters::None),
+            subject_public_key: PublicKey::Mldsa(public_key.into()),
+        }
+    }
 }
 
 impl ser::Serialize for SubjectPublicKeyInfo {
