@@ -142,7 +142,6 @@ pub mod ffi {
         pub fn to_repr(&self, writeable: &mut DiplomatWrite) -> Result<(), Box<PickyError>> {
             let repr = zeroize::Zeroizing::new(self.0.to_string()?);
             writeable.write_str(&repr)?;
-            writeable.flush();
             Ok(())
         }
 
@@ -208,7 +207,6 @@ pub mod ffi {
         #[diplomat::attr(auto, getter = "comment")]
         pub fn get_comment(&self, writeable: &mut DiplomatWrite) -> Result<(), Box<PickyError>> {
             writeable.write_str(self.0.comment())?;
-            writeable.flush();
             Ok(())
         }
 
@@ -283,7 +281,6 @@ pub mod ffi {
         #[diplomat::attr(auto, getter = "comment")]
         pub fn get_comment(&self, writeable: &mut DiplomatWrite) -> Result<(), Box<PickyError>> {
             writeable.write_str(self.0.comment())?;
-            writeable.flush();
             Ok(())
         }
 
@@ -296,7 +293,6 @@ pub mod ffi {
         /// Converts the public key to a string (PuTTY format).
         pub fn to_repr(&self, writeable: &mut DiplomatWrite) -> Result<(), Box<PickyError>> {
             writeable.write_str(&self.0.to_string())?;
-            writeable.flush();
             Ok(())
         }
 

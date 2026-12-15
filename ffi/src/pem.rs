@@ -54,14 +54,12 @@ pub mod ffi {
         #[diplomat::attr(auto, getter = "label")]
         pub fn get_label(&self, writeable: &mut DiplomatWrite) -> Result<(), Box<PickyError>> {
             write!(writeable, "{}", self.0.label())?;
-            writeable.flush();
             Ok(())
         }
 
         /// Returns the string representation of this PEM object.
         pub fn to_repr(&self, writeable: &mut DiplomatWrite) -> Result<(), Box<PickyError>> {
             write!(writeable, "{}", self.0)?;
-            writeable.flush();
             Ok(())
         }
     }

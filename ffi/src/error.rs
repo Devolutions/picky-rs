@@ -235,7 +235,6 @@ pub mod ffi {
         /// Returns the error as a string.
         pub fn to_display(&self, writeable: &mut DiplomatWrite) {
             let _ = write!(writeable, "{}", self.0.repr);
-            writeable.flush();
         }
 
         /// Prints the error string.

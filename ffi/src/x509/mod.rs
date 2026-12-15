@@ -114,21 +114,18 @@ pub mod ffi {
             let ski = self.0.subject_key_identifier()?;
             let ski = hex::encode(ski);
             writeable.write_str(&ski)?;
-            writeable.flush();
             Ok(())
         }
 
         #[diplomat::attr(auto, getter = "subject_name")]
         pub fn get_subject_name(&self, writeable: &mut DiplomatWrite) -> Result<(), Box<PickyError>> {
             write!(writeable, "{}", self.0.subject_name())?;
-            writeable.flush();
             Ok(())
         }
 
         #[diplomat::attr(auto, getter = "issuer_name")]
         pub fn get_issuer_name(&self, writeable: &mut DiplomatWrite) -> Result<(), Box<PickyError>> {
             write!(writeable, "{}", self.0.issuer_name())?;
-            writeable.flush();
             Ok(())
         }
     }

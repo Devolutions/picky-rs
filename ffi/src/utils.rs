@@ -36,7 +36,6 @@ pub mod ffi {
     impl BufferTooSmallError {
         pub fn to_display(&self, writeable: &mut DiplomatWrite) {
             let _ = write!(writeable, "Buffer too small");
-            writeable.flush();
         }
     }
 
@@ -57,7 +56,6 @@ pub mod ffi {
             let next = self.0.next();
             if let Some(next) = next {
                 let _ = write!(writable, "{next}");
-                writable.flush();
                 return Ok(());
             }
 

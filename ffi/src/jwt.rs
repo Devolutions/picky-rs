@@ -113,7 +113,6 @@ pub mod ffi {
         #[diplomat::attr(auto, getter = "content_type")]
         pub fn get_content_type(&self, writeable: &mut DiplomatWrite) -> Result<(), Box<PickyError>> {
             write!(writeable, "{}", self.0.header.cty.as_deref().unwrap_or(""))?;
-            writeable.flush();
             Ok(())
         }
 
@@ -122,7 +121,6 @@ pub mod ffi {
         #[diplomat::attr(auto, getter = "kid")]
         pub fn get_kid(&self, writeable: &mut DiplomatWrite) -> Result<(), Box<PickyError>> {
             write!(writeable, "{}", self.0.header.kid.as_deref().unwrap_or(""))?;
-            writeable.flush();
             Ok(())
         }
 
@@ -131,7 +129,6 @@ pub mod ffi {
         pub fn get_header(&self, writeable: &mut DiplomatWrite) -> Result<(), Box<PickyError>> {
             let header = serde_json::to_string(&self.0.header)?;
             write!(writeable, "{header}")?;
-            writeable.flush();
             Ok(())
         }
 
@@ -140,7 +137,6 @@ pub mod ffi {
         pub fn get_claims(&self, writeable: &mut DiplomatWrite) -> Result<(), Box<PickyError>> {
             let claims = serde_json::to_string(&self.0.state.claims)?;
             write!(writeable, "{claims}")?;
-            writeable.flush();
             Ok(())
         }
 
@@ -167,7 +163,6 @@ pub mod ffi {
         pub fn encode(&self, key: &PrivateKey, writeable: &mut DiplomatWrite) -> Result<(), Box<PickyError>> {
             let encoded = self.0.clone().encode(&key.0)?;
             write!(writeable, "{encoded}")?;
-            writeable.flush();
             Ok(())
         }
     }
