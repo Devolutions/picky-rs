@@ -8,7 +8,9 @@ use crate::ssh::private_key::{
     AES256_CTR, AUTH_MAGIC, Aes256Ctr, BCRYPT, KdfOption, NONE, SshBasePrivateKey, SshPrivateKey, SshPrivateKeyError,
 };
 use crate::ssh::public_key::{SshBasePublicKey, SshPublicKey, SshPublicKeyError};
-use crate::ssh::{Base64Writer, EcCurveSshExt as _, EdAlgorithmSshExt as _, SSH_COMBO_ED25519_KEY_LENGTH, key_type};
+use crate::ssh::{
+    Base64Writer, EcCurveSshExt as _, EdAlgorithmSshExt as _, SSH_COMBO_ED25519_KEY_LENGTH, key_type, mldsa44_ed25519,
+};
 
 use super::certificate::SshSignatureBlob;
 use super::key_identifier;
@@ -214,6 +216,11 @@ impl SshComplexTypeEncode for SshBasePublicKey {
 
                 Ok(())
             }
+            SshBasePublicKey::MlDsa44Ed25519(key) => {
+                stream.write_ssh_string(key_type::MLDSA44_ED25519)?;
+                stream.write_ssh_bytes(mldsa44_ed25519::encoded_public_key(key)?)?;
+                Ok(())
+            }
         }
     }
 }
@@ -240,6 +247,9 @@ impl SshComplexTypeEncode for SshPublicKey {
             }
             SshBasePublicKey::SkEd25519 { .. } => {
                 stream.write_all(key_type::SK_ED25519.as_bytes())?;
+            }
+            SshBasePublicKey::MlDsa44Ed25519(_) => {
+                stream.write_all(key_type::MLDSA44_ED25519.as_bytes())?;
             }
         };
 
@@ -345,6 +355,18 @@ impl SshComplexTypeEncode for SshBasePrivateKey {
                 stream.write_ssh_bytes(handle)?;
                 // Reserved
                 stream.write_ssh_bytes(&[])?;
+            }
+            SshBasePrivateKey::MlDsa44Ed25519 { public_key, seed } => {
+                // A public key that does not derive from the seed would be written, then refused when read back.
+                if seed.public_key() != *public_key {
+                    return Err(SshPrivateKeyError::PublicKeyMismatch);
+                }
+
+                stream.write_ssh_string(key_type::MLDSA44_ED25519)?;
+                stream.write_ssh_bytes(
+                    mldsa44_ed25519::encoded_public_key(public_key).map_err(SshPublicKeyError::from)?,
+                )?;
+                stream.write_ssh_bytes(seed.as_bytes())?;
             }
         };
 
@@ -482,6 +504,11 @@ impl SshComplexTypeEncode for SshCertificate {
                 let ed = EdPublicKey::try_from(base_key)?;
                 cert_data.write_ssh_bytes(ed.data())?;
                 cert_data.write_ssh_string(application.as_str())?;
+            }
+            SshBasePublicKey::MlDsa44Ed25519(_) => {
+                return Err(SshCertificateError::UnsupportedCertificateType(
+                    "ssh-mldsa44-ed25519-cert".to_owned(),
+                ));
             }
         };
 

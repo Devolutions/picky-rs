@@ -159,6 +159,11 @@ impl PuttyBasePublicKey {
                 // Putty does not support SK keys
                 return Err(PuttyError::NotSupported { feature: "SK keys" });
             }
+            SshBasePublicKey::MlDsa44Ed25519(_) => {
+                return Err(PuttyError::NotSupported {
+                    feature: "ML-DSA-44 + Ed25519 keys",
+                });
+            }
             _ => {}
         };
 
@@ -180,6 +185,11 @@ impl PuttyBasePublicKey {
             SshBasePublicKey::Ed(key) => key,
             SshBasePublicKey::SkEcdsaSha2NistP256 { .. } | SshBasePublicKey::SkEd25519 { .. } => {
                 return Err(PuttyError::NotSupported { feature: "SK keys" });
+            }
+            SshBasePublicKey::MlDsa44Ed25519(_) => {
+                return Err(PuttyError::NotSupported {
+                    feature: "ML-DSA-44 + Ed25519 keys",
+                });
             }
         };
 

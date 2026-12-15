@@ -1,6 +1,7 @@
 pub mod certificate;
 pub mod decode;
 pub mod encode;
+pub mod mldsa44_ed25519;
 pub mod private_key;
 pub mod public_key;
 
@@ -28,6 +29,7 @@ mod key_type {
     pub const ED25519: &str = "ssh-ed25519";
     pub const SK_ECDSA_SHA2_NIST_P256: &str = "sk-ecdsa-sha2-nistp256@openssh.com";
     pub const SK_ED25519: &str = "sk-ssh-ed25519@openssh.com";
+    pub const MLDSA44_ED25519: &str = "ssh-mldsa44-ed25519";
 }
 
 mod key_identifier {

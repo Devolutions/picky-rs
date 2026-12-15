@@ -304,4 +304,14 @@ mod tests {
             .verify(&key.public_key().unwrap(), b"message", &signature)
             .unwrap();
     }
+
+    // oracle: mutant PPK written for an ML-DSA-44 + Ed25519 key
+    #[test]
+    fn mldsa44_ed25519_key_is_refused_as_ppk() {
+        let key = SshPrivateKey::from_pem_str(picky_test_data::SSH_PRIVATE_KEY_MLDSA44_ED25519, None).unwrap();
+
+        let result = Ppk::from_openssh_private_key(&key);
+
+        assert!(matches!(result, Err(PuttyError::NotSupported { .. })), "{result:?}");
+    }
 }

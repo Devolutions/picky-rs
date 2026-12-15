@@ -204,6 +204,31 @@ public partial class SshPrivateKey: IDisposable
     /// <returns>
     /// A <c>SshPrivateKey</c> allocated on Rust side.
     /// </returns>
+    public static SshPrivateKey GenerateMldsa44Ed25519(string passphrase, string comment)
+    {
+        unsafe
+        {
+            if (passphrase == null) throw new ArgumentNullException(nameof(passphrase));
+            if (comment == null) throw new ArgumentNullException(nameof(comment));
+            byte[] passphraseBytes = Diplomat.Utf8.Clone(passphrase);
+            byte[] commentBytes = Diplomat.Utf8.Clone(comment);
+            fixed (byte* passphrasePtr = passphraseBytes)
+            fixed (byte* commentPtr = commentBytes)
+            {
+                var result = Raw.SshPrivateKey.GenerateMldsa44Ed25519(new DiplomatSliceU8 { Ptr = passphrasePtr, Len = (nuint)passphraseBytes.Length }, new DiplomatSliceU8 { Ptr = commentPtr, Len = (nuint)commentBytes.Length });
+                if (!result.IsOk)
+                {
+                    throw new PickyException(new PickyError(result.Err));
+                }
+                return new SshPrivateKey(result.Ok);
+            }
+        }
+    }
+
+    /// <exception cref="PickyException"></exception>
+    /// <returns>
+    /// A <c>SshPrivateKey</c> allocated on Rust side.
+    /// </returns>
     public static SshPrivateKey FromPem(Pem pem, string passphrase)
     {
         unsafe

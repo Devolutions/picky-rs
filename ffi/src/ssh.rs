@@ -192,6 +192,32 @@ pub mod ffi {
             Ok(Box::new(SshPrivateKey(key)))
         }
 
+        /// Generates a new hybrid post-quantum `ssh-mldsa44-ed25519` SSH Private Key, which OpenSSH accepts from
+        /// version 10.6.
+        ///
+        /// No passphrase is set if `passphrase` is empty.
+        ///
+        /// No comment is set if `comment` is empty.
+        pub fn generate_mldsa44_ed25519(
+            passphrase: &str,
+            comment: &str,
+        ) -> Result<Box<SshPrivateKey>, Box<PickyError>> {
+            let passphrase = if passphrase.is_empty() {
+                None
+            } else {
+                Some(passphrase.to_owned())
+            };
+
+            let comment = if comment.is_empty() {
+                None
+            } else {
+                Some(comment.to_owned())
+            };
+
+            let key = ssh::SshPrivateKey::generate_mldsa44_ed25519(passphrase, comment)?;
+            Ok(Box::new(SshPrivateKey(key)))
+        }
+
         /// Extracts SSH Private Key from PEM object.
         ///
         /// No passphrase is set if `passphrase` is empty.

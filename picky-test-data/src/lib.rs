@@ -188,6 +188,16 @@ pub const SSH_PUBLIC_KEY_SK_ED25519: &str = include_str!("../test_assets/ssh/ssh
 
 pub const SSH_PUBLIC_KEY_RSA: &str = include_str!("../test_assets/ssh/ssh_key_rsa.pub");
 
+// Hybrid post-quantum keys from OpenSSH 10.6; see test_assets/ssh/README.md.
+// ssh-keygen -t mldsa44-ed25519 -N "" -C picky-test-plain
+pub const SSH_PRIVATE_KEY_MLDSA44_ED25519: &str = include_str!("../test_assets/ssh/ssh_key_mldsa44_ed25519");
+pub const SSH_PUBLIC_KEY_MLDSA44_ED25519: &str = include_str!("../test_assets/ssh/ssh_key_mldsa44_ed25519.pub");
+// ssh-keygen -t mldsa44-ed25519 -N "picky-test-passphrase" -C picky-test-encrypted
+pub const SSH_PRIVATE_KEY_MLDSA44_ED25519_ENCRYPTED: &str =
+    include_str!("../test_assets/ssh/ssh_encrypted_key_mldsa44_ed25519");
+pub const SSH_PUBLIC_KEY_MLDSA44_ED25519_ENCRYPTED: &str =
+    include_str!("../test_assets/ssh/ssh_encrypted_key_mldsa44_ed25519.pub");
+
 // Secrets with a leading zero byte; see test_assets/ssh/README.md.
 pub const SSH_PRIVATE_KEY_EC_P256_LEADING_ZERO: &str = include_str!("../test_assets/ssh/ssh_key_p256_leading_zero");
 pub const SSH_PRIVATE_KEY_ED25519_LEADING_ZERO: &str = include_str!("../test_assets/ssh/ssh_key_ed25519_leading_zero");

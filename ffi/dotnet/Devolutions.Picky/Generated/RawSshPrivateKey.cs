@@ -18,6 +18,9 @@ internal partial struct SshPrivateKey
     [DllImport(DiplomatNativeLib.Name, EntryPoint = "SshPrivateKey_generate_ed25519", CallingConvention = CallingConvention.Cdecl)]
     internal static unsafe extern DiplomatResultSshPrivateKeyPickyError GenerateEd25519(DiplomatSliceU8 passphrase, DiplomatSliceU8 comment);
 
+    [DllImport(DiplomatNativeLib.Name, EntryPoint = "SshPrivateKey_generate_mldsa44_ed25519", CallingConvention = CallingConvention.Cdecl)]
+    internal static unsafe extern DiplomatResultSshPrivateKeyPickyError GenerateMldsa44Ed25519(DiplomatSliceU8 passphrase, DiplomatSliceU8 comment);
+
     [DllImport(DiplomatNativeLib.Name, EntryPoint = "SshPrivateKey_from_pem", CallingConvention = CallingConvention.Cdecl)]
     internal static unsafe extern DiplomatResultSshPrivateKeyPickyError FromPem(Pem* pem, DiplomatSliceU8 passphrase);
 
