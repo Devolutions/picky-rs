@@ -21,4 +21,16 @@ internal partial struct DiplomatResultJwtSigPickyError
     public DiplomatBool IsOk;
     public unsafe JwtSig* Ok => IsOk ? _inner.ok : throw new InvalidOperationException("Result does not contain Ok value");
     public unsafe PickyError* Err => !IsOk ? _inner.err : throw new InvalidOperationException("Result does not contain Err value");
+
+    internal static unsafe DiplomatResultJwtSigPickyError FromOk(JwtSig* ok) => new DiplomatResultJwtSigPickyError
+    {
+        _inner = new InnerUnion { ok = ok },
+        IsOk = true,
+    };
+
+    internal static unsafe DiplomatResultJwtSigPickyError FromErr(PickyError* err) => new DiplomatResultJwtSigPickyError
+    {
+        _inner = new InnerUnion { err = err },
+        IsOk = false,
+    };
 }

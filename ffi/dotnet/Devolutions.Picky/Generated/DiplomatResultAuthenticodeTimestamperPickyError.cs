@@ -21,4 +21,16 @@ internal partial struct DiplomatResultAuthenticodeTimestamperPickyError
     public DiplomatBool IsOk;
     public unsafe AuthenticodeTimestamper* Ok => IsOk ? _inner.ok : throw new InvalidOperationException("Result does not contain Ok value");
     public unsafe PickyError* Err => !IsOk ? _inner.err : throw new InvalidOperationException("Result does not contain Err value");
+
+    internal static unsafe DiplomatResultAuthenticodeTimestamperPickyError FromOk(AuthenticodeTimestamper* ok) => new DiplomatResultAuthenticodeTimestamperPickyError
+    {
+        _inner = new InnerUnion { ok = ok },
+        IsOk = true,
+    };
+
+    internal static unsafe DiplomatResultAuthenticodeTimestamperPickyError FromErr(PickyError* err) => new DiplomatResultAuthenticodeTimestamperPickyError
+    {
+        _inner = new InnerUnion { err = err },
+        IsOk = false,
+    };
 }
