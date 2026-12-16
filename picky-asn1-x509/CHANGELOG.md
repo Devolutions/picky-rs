@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [[0.16.2](https://github.com/Devolutions/picky-rs/compare/picky-asn1-x509-v0.16.1...picky-asn1-x509-v0.16.2)] - 2026-12-16
+
+### <!-- 1 -->Features
+
+- Add X.509 critical extension, keyCertSign, algorithm match, JWS crit, and JwtDate saturating checks ([#611](https://github.com/Devolutions/picky-rs/issues/611)) ([c1be4277bf](https://github.com/Devolutions/picky-rs/commit/c1be4277bf51a55827e97fc83c1eb91752cd7bc0)) 
+
+
+
 ## [[0.16.0](https://github.com/Devolutions/picky-rs/compare/picky-asn1-x509-v0.15.6...picky-asn1-x509-v0.16.0)] - 2026-12-09
 
 ### <!-- 1 -->Features

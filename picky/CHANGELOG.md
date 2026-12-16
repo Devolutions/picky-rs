@@ -6,6 +6,44 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [[7.0.0-rc.32](https://github.com/Devolutions/picky-rs/compare/picky-v7.0.0-rc.31...picky-v7.0.0-rc.32)] - 2026-12-16
+
+### <!-- 1 -->Features
+
+- [**breaking**] Support ssh-mldsa44-ed25519 SSH keys ([#626](https://github.com/Devolutions/picky-rs/issues/626)) ([b535db684f](https://github.com/Devolutions/picky-rs/commit/b535db684fef456f07cbb8767021a66c59a63950)) 
+
+  OpenSSH 10.6 accepts hybrid post-quantum `ssh-mldsa44-ed25519` keys,
+  which pair ML-DSA-44 (FIPS 204) with Ed25519. picky could neither read
+  nor generate them, so products generating SSH keys through picky could
+  not offer them.
+  
+  picky now parses and encodes these public keys and OpenSSH private keys,
+  encrypted or not, computes their fingerprints, and generates them with
+  `SshPrivateKey::generate_mldsa44_ed25519`. The public key is the RFC
+  10073 `id-MLDSA44-Ed25519-SHA512` composite key, built with the new
+  `SubjectPublicKeyInfo::new_mldsa_key`; the private key is the two
+  32-byte seeds OpenSSH stores. Reading or writing a key whose public key
+  does not derive from its seeds fails with `PublicKeyMismatch`, and the
+  fixed-length fields are checked before anything is allocated for them.
+  ML-DSA comes from RustCrypto `ml-dsa`, enabled by the `ssh` feature.
+  
+  The .NET and WASM bindings expose the generator. Signing with these
+  keys, certificates for them, and PuTTY PPK files are not supported and
+  return errors.
+  
+  picky-asn1-x509 becomes 0.16.1 for
+  `SubjectPublicKeyInfo::new_mldsa_key`, and picky requires that version.
+
+- Add X.509 critical extension, keyCertSign, algorithm match, JWS crit, and JwtDate saturating checks ([#611](https://github.com/Devolutions/picky-rs/issues/611)) ([c1be4277bf](https://github.com/Devolutions/picky-rs/commit/c1be4277bf51a55827e97fc83c1eb91752cd7bc0)) 
+
+### <!-- 7 -->Build
+
+- Update rstest dev-dependency from 0.26 to 0.29 ([#623](https://github.com/Devolutions/picky-rs/issues/623)) ([97e3c94463](https://github.com/Devolutions/picky-rs/commit/97e3c944632e93c7ebc2ad7969d117530c6cfebe)) 
+
+- Bump the patch group across 1 directory with 3 updates ([#624](https://github.com/Devolutions/picky-rs/issues/624)) ([1059c6969d](https://github.com/Devolutions/picky-rs/commit/1059c6969de4b8f718149b274a50bbd5cbef2597)) 
+
+
+
 ## [[7.0.0-rc.31](https://github.com/Devolutions/picky-rs/compare/picky-v7.0.0-rc.30...picky-v7.0.0-rc.31)] - 2026-12-09
 
 ### <!-- 4 -->Bug Fixes

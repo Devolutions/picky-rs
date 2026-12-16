@@ -1,6 +1,6 @@
 [package]
 name = "picky"
-version = "7.0.0-rc.31"
+version = "7.0.0-rc.32"
 authors = [
     "Benoît CORTIER <bcortier@devolutions.net>",
     "Jonathan Trepanier <jtrepanier@devolutions.net>",
@@ -23,7 +23,7 @@ include = ["src/**/*", "README.md", "CHANGELOG.md", "LICENSE-*"]
 [dependencies]
 picky-asn1 = { version = "0.10", path = "../picky-asn1", features = ["zeroize"] }
 picky-asn1-der = { version = "0.5", path = "../picky-asn1-der" }
-picky-asn1-x509 = { version = "0.16.1", path = "../picky-asn1-x509", features = ["legacy", "zeroize"] }
+picky-asn1-x509 = { version = "0.16.2", path = "../picky-asn1-x509", features = ["legacy", "zeroize"] }
 serde = { version = "1", features = ["derive"] }
 base64 = "0.23"
 thiserror = "2"
@@ -87,7 +87,7 @@ aws-lc-rs = { version = "1", default-features = false, features = ["aws-lc-sys",
 rstest = "0.29"
 expect-test = "1"
 tempfile = "3.22"
-picky-test-data = { path = "../picky-test-data", version = "0.1" }
+picky-test-data = { path = "../picky-test-data", version = "0.2" }
 
 [features]
 default = ["x509", "jose", "http_signature", "http_trait_impl", "pkcs12"]
