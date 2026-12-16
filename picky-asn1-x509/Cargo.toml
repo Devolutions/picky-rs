@@ -31,7 +31,7 @@ crypto-bigint = { version = "0.7", features = ["alloc"], default-features = fals
 pretty_assertions = "1.4"
 hex = "0.4"
 expect-test = "1"
-picky-test-data = { path = "../picky-test-data", version = "0.2" }
+picky-test-data = { path = "../picky-test-data" }
 
 [features]
 legacy = ["crypto-bigint"]
