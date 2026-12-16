@@ -764,7 +764,7 @@ version = "0.0.0"
 dependencies = [
  "console_error_panic_hook",
  "getrandom",
- "picky 7.0.0-rc.32",
+ "picky 7.0.0",
  "serde_json",
  "wasm-bindgen",
  "wasm-bindgen-test",
@@ -772,7 +772,7 @@ dependencies = [
 
 [[package]]
 name = "picky"
-version = "7.0.0-rc.32"
+version = "7.0.0"
 dependencies = [
  "aes",
  "aes-gcm",

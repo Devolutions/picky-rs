@@ -1344,7 +1344,7 @@ dependencies = [
 
 [[package]]
 name = "picky"
-version = "7.0.0-rc.32"
+version = "7.0.0"
 dependencies = [
  "aes",
  "aes-gcm",
