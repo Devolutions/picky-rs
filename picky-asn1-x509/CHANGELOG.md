@@ -10,9 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### <!-- 1 -->Features
 
-- Add X.509 critical extension, keyCertSign, algorithm match, JWS crit, and JwtDate saturating checks ([#611](https://github.com/Devolutions/picky-rs/issues/611)) ([c1be4277bf](https://github.com/Devolutions/picky-rs/commit/c1be4277bf51a55827e97fc83c1eb91752cd7bc0)) 
-
-
+- No public API or runtime changes since 0.16.1 ([#611](https://github.com/Devolutions/picky-rs/issues/611)) ([c1be4277bf](https://github.com/Devolutions/picky-rs/commit/c1be4277bf51a55827e97fc83c1eb91752cd7bc0))
 
 ## [[0.16.0](https://github.com/Devolutions/picky-rs/compare/picky-asn1-x509-v0.15.6...picky-asn1-x509-v0.16.0)] - 2026-12-09
 

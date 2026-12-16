@@ -10,12 +10,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### <!-- 1 -->Features
 
-- [**breaking**] Redesign Kerberos crypto API ([#622](https://github.com/Devolutions/picky-rs/issues/622)) ([a89266d28e](https://github.com/Devolutions/picky-rs/commit/a89266d28e6fa86e3d0b9dd7d0b5ff0b9b007460)) 
-
-  Redesigned the Kerberos cryptography API and replaced our in-house
-  AES-CTS block mode implementation with RustCrypto crates.
-
-
+- [**breaking**] Remove Triple DES support from the cipher and checksum suites ([#622](https://github.com/Devolutions/picky-rs/issues/622)) ([a89266d28e](https://github.com/Devolutions/picky-rs/commit/a89266d28e6fa86e3d0b9dd7d0b5ff0b9b007460))
+- [**breaking**] Replace `CipherSuite::cipher` and the `Cipher` trait with `CipherSuite::encryptor` and `CipherSuite::decryptor` bound to a key and usage ([#622](https://github.com/Devolutions/picky-rs/issues/622)) ([a89266d28e](https://github.com/Devolutions/picky-rs/commit/a89266d28e6fa86e3d0b9dd7d0b5ff0b9b007460))
+- [**breaking**] Move key generation to `CipherSuite::key_generator` ([#622](https://github.com/Devolutions/picky-rs/issues/622)) ([a89266d28e](https://github.com/Devolutions/picky-rs/commit/a89266d28e6fa86e3d0b9dd7d0b5ff0b9b007460))
+- [**breaking**] Replace the `Checksum` trait with `HmacSha196Aes`. Pass the key and usage to `ChecksumSuite::hasher` ([#622](https://github.com/Devolutions/picky-rs/issues/622)) ([a89266d28e](https://github.com/Devolutions/picky-rs/commit/a89266d28e6fa86e3d0b9dd7d0b5ff0b9b007460))
+- [**breaking**] Change key usage constants and arguments from `i32` to `NonZeroU32` ([#622](https://github.com/Devolutions/picky-rs/issues/622)) ([a89266d28e](https://github.com/Devolutions/picky-rs/commit/a89266d28e6fa86e3d0b9dd7d0b5ff0b9b007460))
+- [**breaking**] Replace `EncryptWithoutChecksum` with `EncryptedMessage`, which exposes `ciphertext` and a fixed-size checksum ([#622](https://github.com/Devolutions/picky-rs/issues/622)) ([a89266d28e](https://github.com/Devolutions/picky-rs/commit/a89266d28e6fa86e3d0b9dd7d0b5ff0b9b007460))
+- [**breaking**] Borrow plaintext from the input buffer in `DecryptWithoutChecksum` and remove the `ki` and `confounder` fields ([#622](https://github.com/Devolutions/picky-rs/issues/622)) ([a89266d28e](https://github.com/Devolutions/picky-rs/commit/a89266d28e6fa86e3d0b9dd7d0b5ff0b9b007460))
+- [**breaking**] Update matches on `KerberosCryptoError` for the single-field `KeyLength` variant and `MessageSmallerThanCipherBlock` in place of padding errors ([#622](https://github.com/Devolutions/picky-rs/issues/622)) ([a89266d28e](https://github.com/Devolutions/picky-rs/commit/a89266d28e6fa86e3d0b9dd7d0b5ff0b9b007460))
+- Support incremental encryption with `encrypt_update` and `finalize` ([#622](https://github.com/Devolutions/picky-rs/issues/622)) ([a89266d28e](https://github.com/Devolutions/picky-rs/commit/a89266d28e6fa86e3d0b9dd7d0b5ff0b9b007460))
 
 ## [[0.13.3](https://github.com/Devolutions/picky-rs/compare/picky-krb-v0.13.2...picky-krb-v0.13.3)] - 2026-12-09
 

@@ -11,31 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### <!-- 1 -->Features
 
-- [**breaking**] Support ssh-mldsa44-ed25519 SSH keys ([#626](https://github.com/Devolutions/picky-rs/issues/626)) ([b535db684f](https://github.com/Devolutions/picky-rs/commit/b535db684fef456f07cbb8767021a66c59a63950)) 
-
-  OpenSSH 10.6 accepts hybrid post-quantum `ssh-mldsa44-ed25519` keys,
-  which pair ML-DSA-44 (FIPS 204) with Ed25519. picky could neither read
-  nor generate them, so products generating SSH keys through picky could
-  not offer them.
-  
-  picky now parses and encodes these public keys and OpenSSH private keys,
-  encrypted or not, computes their fingerprints, and generates them with
-  `SshPrivateKey::generate_mldsa44_ed25519`. The public key is the RFC
-  10073 `id-MLDSA44-Ed25519-SHA512` composite key, built with the new
-  `SubjectPublicKeyInfo::new_mldsa_key`; the private key is the two
-  32-byte seeds OpenSSH stores. Reading or writing a key whose public key
-  does not derive from its seeds fails with `PublicKeyMismatch`, and the
-  fixed-length fields are checked before anything is allocated for them.
-  ML-DSA comes from RustCrypto `ml-dsa`, enabled by the `ssh` feature.
-  
-  The .NET and WASM bindings expose the generator. Signing with these
-  keys, certificates for them, and PuTTY PPK files are not supported and
-  return errors.
-  
-  picky-asn1-x509 becomes 0.16.1 for
-  `SubjectPublicKeyInfo::new_mldsa_key`, and picky requires that version.
-
-
+- Add `SSH_PRIVATE_KEY_MLDSA44_ED25519` and its matching public key fixture ([#626](https://github.com/Devolutions/picky-rs/issues/626)) ([b535db684f](https://github.com/Devolutions/picky-rs/commit/b535db684fef456f07cbb8767021a66c59a63950))
+- Add `SSH_PRIVATE_KEY_MLDSA44_ED25519_ENCRYPTED` and its matching public key fixture ([#626](https://github.com/Devolutions/picky-rs/issues/626)) ([b535db684f](https://github.com/Devolutions/picky-rs/commit/b535db684fef456f07cbb8767021a66c59a63950))
 
 ## [[0.1.3](https://github.com/Devolutions/picky-rs/compare/picky-test-data-v0.1.2...picky-test-data-v0.1.3)] - 2026-12-09
 

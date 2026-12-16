@@ -10,39 +10,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### <!-- 1 -->Features
 
-- [**breaking**] Support ssh-mldsa44-ed25519 SSH keys ([#626](https://github.com/Devolutions/picky-rs/issues/626)) ([b535db684f](https://github.com/Devolutions/picky-rs/commit/b535db684fef456f07cbb8767021a66c59a63950)) 
-
-  OpenSSH 10.6 accepts hybrid post-quantum `ssh-mldsa44-ed25519` keys,
-  which pair ML-DSA-44 (FIPS 204) with Ed25519. picky could neither read
-  nor generate them, so products generating SSH keys through picky could
-  not offer them.
-  
-  picky now parses and encodes these public keys and OpenSSH private keys,
-  encrypted or not, computes their fingerprints, and generates them with
-  `SshPrivateKey::generate_mldsa44_ed25519`. The public key is the RFC
-  10073 `id-MLDSA44-Ed25519-SHA512` composite key, built with the new
-  `SubjectPublicKeyInfo::new_mldsa_key`; the private key is the two
-  32-byte seeds OpenSSH stores. Reading or writing a key whose public key
-  does not derive from its seeds fails with `PublicKeyMismatch`, and the
-  fixed-length fields are checked before anything is allocated for them.
-  ML-DSA comes from RustCrypto `ml-dsa`, enabled by the `ssh` feature.
-  
-  The .NET and WASM bindings expose the generator. Signing with these
-  keys, certificates for them, and PuTTY PPK files are not supported and
-  return errors.
-  
-  picky-asn1-x509 becomes 0.16.1 for
-  `SubjectPublicKeyInfo::new_mldsa_key`, and picky requires that version.
-
-- Add X.509 critical extension, keyCertSign, algorithm match, JWS crit, and JwtDate saturating checks ([#611](https://github.com/Devolutions/picky-rs/issues/611)) ([c1be4277bf](https://github.com/Devolutions/picky-rs/commit/c1be4277bf51a55827e97fc83c1eb91752cd7bc0)) 
+- [**breaking**] Handle `MlDsa44Ed25519` in exhaustive matches on `SshBasePrivateKey` and `SshBasePublicKey` ([#626](https://github.com/Devolutions/picky-rs/issues/626)) ([b535db684f](https://github.com/Devolutions/picky-rs/commit/b535db684fef456f07cbb8767021a66c59a63950))
+- Generate hybrid SSH keys with `SshPrivateKey::generate_mldsa44_ed25519` ([#626](https://github.com/Devolutions/picky-rs/issues/626)) ([b535db684f](https://github.com/Devolutions/picky-rs/commit/b535db684fef456f07cbb8767021a66c59a63950))
+- Read and write `ssh-mldsa44-ed25519` public keys and OpenSSH private keys, including encrypted keys ([#626](https://github.com/Devolutions/picky-rs/issues/626)) ([b535db684f](https://github.com/Devolutions/picky-rs/commit/b535db684fef456f07cbb8767021a66c59a63950))
+- Compute fingerprints for `ssh-mldsa44-ed25519` public keys ([#626](https://github.com/Devolutions/picky-rs/issues/626)) ([b535db684f](https://github.com/Devolutions/picky-rs/commit/b535db684fef456f07cbb8767021a66c59a63950))
+- [**breaking**] Add `SshPrivateKeyError::PublicKeyMismatch` for hybrid keys whose public key does not match the private seeds ([#626](https://github.com/Devolutions/picky-rs/issues/626)) ([b535db684f](https://github.com/Devolutions/picky-rs/commit/b535db684fef456f07cbb8767021a66c59a63950))
+- Expose `ssh::mldsa44_ed25519::MlDsa44Ed25519Seed` for deriving public keys from seeds ([#626](https://github.com/Devolutions/picky-rs/issues/626)) ([b535db684f](https://github.com/Devolutions/picky-rs/commit/b535db684fef456f07cbb8767021a66c59a63950))
+- Reject unsupported critical extensions during X.509 chain validation ([#611](https://github.com/Devolutions/picky-rs/issues/611)) ([c1be4277bf](https://github.com/Devolutions/picky-rs/commit/c1be4277bf51a55827e97fc83c1eb91752cd7bc0))
+- Require `keyCertSign` when an issuer certificate includes a key usage extension ([#611](https://github.com/Devolutions/picky-rs/issues/611)) ([c1be4277bf](https://github.com/Devolutions/picky-rs/commit/c1be4277bf51a55827e97fc83c1eb91752cd7bc0))
+- Reject certificates whose inner and outer signature algorithms differ ([#611](https://github.com/Devolutions/picky-rs/issues/611)) ([c1be4277bf](https://github.com/Devolutions/picky-rs/commit/c1be4277bf51a55827e97fc83c1eb91752cd7bc0))
+- Recheck Authenticode signing certificates when a timestamp permits ignoring expiration ([#611](https://github.com/Devolutions/picky-rs/issues/611)) ([c1be4277bf](https://github.com/Devolutions/picky-rs/commit/c1be4277bf51a55827e97fc83c1eb91752cd7bc0))
+- Reject JWS tokens containing `crit` with `JwsError::UnsupportedCriticalHeader` ([#611](https://github.com/Devolutions/picky-rs/issues/611)) ([c1be4277bf](https://github.com/Devolutions/picky-rs/commit/c1be4277bf51a55827e97fc83c1eb91752cd7bc0))
+- Use the signed compact representation during `RawJws::verify` even if the decoded header was modified ([#611](https://github.com/Devolutions/picky-rs/issues/611)) ([c1be4277bf](https://github.com/Devolutions/picky-rs/commit/c1be4277bf51a55827e97fc83c1eb91752cd7bc0))
+- Prevent overflow when applying `JwtDate` leeway near the limits of `i64` ([#611](https://github.com/Devolutions/picky-rs/issues/611)) ([c1be4277bf](https://github.com/Devolutions/picky-rs/commit/c1be4277bf51a55827e97fc83c1eb91752cd7bc0))
 
 ### <!-- 7 -->Build
 
-- Update rstest dev-dependency from 0.26 to 0.29 ([#623](https://github.com/Devolutions/picky-rs/issues/623)) ([97e3c94463](https://github.com/Devolutions/picky-rs/commit/97e3c944632e93c7ebc2ad7969d117530c6cfebe)) 
-
-- Bump the patch group across 1 directory with 3 updates ([#624](https://github.com/Devolutions/picky-rs/issues/624)) ([1059c6969d](https://github.com/Devolutions/picky-rs/commit/1059c6969de4b8f718149b274a50bbd5cbef2597)) 
-
-
+- Enable the `ml-dsa` dependency with the `ssh` feature ([#626](https://github.com/Devolutions/picky-rs/issues/626)) ([b535db684f](https://github.com/Devolutions/picky-rs/commit/b535db684fef456f07cbb8767021a66c59a63950))
+- Update `argon2` from 0.6.0-rc.8 to stable 0.6 ([#624](https://github.com/Devolutions/picky-rs/issues/624)) ([1059c6969d](https://github.com/Devolutions/picky-rs/commit/1059c6969de4b8f718149b274a50bbd5cbef2597))
 
 ## [[7.0.0-rc.31](https://github.com/Devolutions/picky-rs/compare/picky-v7.0.0-rc.30...picky-v7.0.0-rc.31)] - 2026-12-09
 
