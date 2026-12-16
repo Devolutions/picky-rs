@@ -4,7 +4,7 @@ use rand_core::TryRng;
 use sha1::{Digest, Sha1};
 use thiserror::Error;
 
-use crate::crypto::Cipher;
+use crate::crypto::AesKeyGen;
 
 #[derive(Error, Debug)]
 pub enum DiffieHellmanError {
@@ -45,8 +45,8 @@ fn k_truncate(k: usize, mut data: Vec<u8>) -> DiffieHellmanResult<Vec<u8>> {
 ///                          SHA1(0x02 | x) |
 ///                          ...
 ///                          ))
-fn octet_string_to_key(x: &[u8], cipher: &dyn Cipher) -> DiffieHellmanResult<Vec<u8>> {
-    let seed_len = cipher.seed_bit_len() / 8;
+fn octet_string_to_key(x: &[u8], key_generator: &AesKeyGen) -> DiffieHellmanResult<Vec<u8>> {
+    let seed_len = key_generator.seed_bit_len() / 8;
 
     let mut key = Vec::new();
 
@@ -62,7 +62,7 @@ fn octet_string_to_key(x: &[u8], cipher: &dyn Cipher) -> DiffieHellmanResult<Vec
         i += 1;
     }
 
-    Ok(cipher.random_to_key(k_truncate(seed_len * 8, key)?))
+    Ok(key_generator.random_to_key(k_truncate(seed_len * 8, key)?))
 }
 
 pub struct DhNonce<'a> {
@@ -76,7 +76,7 @@ pub struct DhNonce<'a> {
 pub fn generate_key_from_shared_secret(
     mut dh_shared_secret: Vec<u8>,
     nonce: Option<DhNonce>,
-    cipher: &dyn Cipher,
+    key_generator: &AesKeyGen,
 ) -> DiffieHellmanResult<Vec<u8>> {
     if let Some(DhNonce {
         client_nonce,
@@ -87,7 +87,7 @@ pub fn generate_key_from_shared_secret(
         dh_shared_secret.extend_from_slice(server_nonce);
     }
 
-    octet_string_to_key(&dh_shared_secret, cipher)
+    octet_string_to_key(&dh_shared_secret, key_generator)
 }
 
 /// [Using Diffie-Hellman Key Exchange](https://www.rfc-editor.org/rfc/rfc4556.html#section-3.2.3.1)
@@ -116,10 +116,10 @@ pub fn generate_key(
     private_key: &[u8],
     modulus: &[u8],
     nonce: Option<DhNonce>,
-    cipher: &dyn Cipher,
+    key_generator: &AesKeyGen,
 ) -> DiffieHellmanResult<Vec<u8>> {
     let dh_shared_secret = generate_dh_shared_secret(public_key, private_key, modulus)?;
-    generate_key_from_shared_secret(dh_shared_secret, nonce, cipher)
+    generate_key_from_shared_secret(dh_shared_secret, nonce, key_generator)
 }
 
 /// [Key and Parameter Requirements](https://www.rfc-editor.org/rfc/rfc2631#section-2.2)

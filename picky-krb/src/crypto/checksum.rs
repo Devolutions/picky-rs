@@ -1,28 +1,35 @@
-use crate::constants::cksum_types::{HMAC_SHA1_96_AES128, HMAC_SHA1_96_AES256, HMAC_SHA1_DES3_KD};
-
-use super::aes::{HmacSha196Aes128, HmacSha196Aes256};
-use super::des::HmacSha1Des3Kd;
-use super::{KerberosCryptoError, KerberosCryptoResult};
-
-pub trait Checksum {
-    fn checksum_type(&self) -> ChecksumSuite;
-    fn checksum(&self, key: &[u8], key_usage: i32, payload: &[u8]) -> KerberosCryptoResult<Vec<u8>>;
-}
+use super::aes::{ChecksumKey, Hasher, Kc};
+use super::cipher::key_array;
+use super::{HmacSha196Aes, KerberosCryptoError, KerberosCryptoResult};
+use crate::constants::cksum_types::{HMAC_SHA1_96_AES128, HMAC_SHA1_96_AES256};
+use aes::{Aes128, Aes256};
+use std::num::NonZeroU32;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ChecksumSuite {
     HmacSha196Aes256,
     HmacSha196Aes128,
-    HmacSha1Des3Kd,
 }
 
 impl ChecksumSuite {
-    pub fn hasher(&self) -> Box<dyn Checksum> {
-        match self {
-            ChecksumSuite::HmacSha196Aes256 => Box::<HmacSha196Aes256>::default(),
-            ChecksumSuite::HmacSha196Aes128 => Box::<HmacSha196Aes128>::default(),
-            ChecksumSuite::HmacSha1Des3Kd => Box::<HmacSha1Des3Kd>::default(),
-        }
+    /// Creates a hasher for checksums of unencrypted data. `key` must be exactly the suite's key size.
+    pub fn hasher(&self, key: &[u8], key_usage: NonZeroU32) -> KerberosCryptoResult<HmacSha196Aes> {
+        self.keyed_hasher::<Kc>(key, key_usage)
+    }
+
+    pub(super) fn keyed_hasher<K: ChecksumKey>(
+        &self,
+        key: &[u8],
+        key_usage: NonZeroU32,
+    ) -> KerberosCryptoResult<HmacSha196Aes<K>> {
+        Ok(match self {
+            ChecksumSuite::HmacSha196Aes256 => {
+                HmacSha196Aes::Aes256(Hasher::new(&key_array::<Aes256>(key)?, key_usage))
+            }
+            ChecksumSuite::HmacSha196Aes128 => {
+                HmacSha196Aes::Aes128(Hasher::new(&key_array::<Aes128>(key)?, key_usage))
+            }
+        })
     }
 }
 
@@ -33,7 +40,6 @@ impl TryFrom<usize> for ChecksumSuite {
         match identifier {
             HMAC_SHA1_96_AES256 => Ok(Self::HmacSha196Aes256),
             HMAC_SHA1_96_AES128 => Ok(Self::HmacSha196Aes128),
-            HMAC_SHA1_DES3_KD => Ok(Self::HmacSha1Des3Kd),
             _ => Err(KerberosCryptoError::AlgorithmIdentifier(identifier)),
         }
     }
@@ -44,7 +50,6 @@ impl From<&ChecksumSuite> for u32 {
         match checksum_suite {
             ChecksumSuite::HmacSha196Aes256 => HMAC_SHA1_96_AES256 as u32,
             ChecksumSuite::HmacSha196Aes128 => HMAC_SHA1_96_AES128 as u32,
-            ChecksumSuite::HmacSha1Des3Kd => HMAC_SHA1_DES3_KD as u32,
         }
     }
 }
@@ -54,7 +59,6 @@ impl From<ChecksumSuite> for u32 {
         match checksum_suite {
             ChecksumSuite::HmacSha196Aes256 => HMAC_SHA1_96_AES256 as u32,
             ChecksumSuite::HmacSha196Aes128 => HMAC_SHA1_96_AES128 as u32,
-            ChecksumSuite::HmacSha1Des3Kd => HMAC_SHA1_DES3_KD as u32,
         }
     }
 }
@@ -64,7 +68,6 @@ impl From<ChecksumSuite> for usize {
         match checksum_suite {
             ChecksumSuite::HmacSha196Aes256 => HMAC_SHA1_96_AES256,
             ChecksumSuite::HmacSha196Aes128 => HMAC_SHA1_96_AES128,
-            ChecksumSuite::HmacSha1Des3Kd => HMAC_SHA1_DES3_KD,
         }
     }
 }
@@ -74,7 +77,6 @@ impl From<ChecksumSuite> for u8 {
         match checksum_suite {
             ChecksumSuite::HmacSha196Aes256 => HMAC_SHA1_96_AES256 as u8,
             ChecksumSuite::HmacSha196Aes128 => HMAC_SHA1_96_AES128 as u8,
-            ChecksumSuite::HmacSha1Des3Kd => HMAC_SHA1_DES3_KD as u8,
         }
     }
 }
@@ -84,7 +86,6 @@ impl From<&ChecksumSuite> for u8 {
         match checksum_suite {
             ChecksumSuite::HmacSha196Aes256 => HMAC_SHA1_96_AES256 as u8,
             ChecksumSuite::HmacSha196Aes128 => HMAC_SHA1_96_AES128 as u8,
-            ChecksumSuite::HmacSha1Des3Kd => HMAC_SHA1_DES3_KD as u8,
         }
     }
 }

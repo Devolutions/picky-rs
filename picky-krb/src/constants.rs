@@ -1,4 +1,17 @@
+use std::num::NonZeroU32;
+
+/// Builds a key usage constant; key usage 0 is not a valid Kerberos key usage.
+const fn key_usage(value: u32) -> NonZeroU32 {
+    match NonZeroU32::new(value) {
+        Some(value) => value,
+        None => panic!("key usage must not be zero"),
+    }
+}
+
 pub mod types {
+    use super::key_usage;
+    use std::num::NonZeroU32;
+
     //= [Kerberos Message Types](https://datatracker.ietf.org/doc/html/rfc4120#section-7.5.7) =//
     pub const AS_REQ_MSG_TYPE: u8 = 0x0a;
     pub const AS_REP_MSG_TYPE: u8 = 0x0b;
@@ -28,7 +41,7 @@ pub mod types {
 
     //= [PreAuthentication Data Types](https://datatracker.ietf.org/doc/html/rfc4120#section-7.5.2) =//
     pub const PA_ENC_TIMESTAMP: [u8; 1] = [0x02];
-    pub const PA_ENC_TIMESTAMP_KEY_USAGE: i32 = 1;
+    pub const PA_ENC_TIMESTAMP_KEY_USAGE: NonZeroU32 = key_usage(1);
     pub const PA_PAC_REQUEST_TYPE: [u8; 2] = [0x00, 0x80];
     pub const PA_ETYPE_INFO2_TYPE: [u8; 1] = [0x13];
     pub const PA_TGS_REQ_TYPE: [u8; 1] = [0x01];
@@ -63,30 +76,33 @@ pub mod types {
 }
 
 pub mod key_usages {
+    use super::key_usage;
+    use std::num::NonZeroU32;
+
     //= [GSS API Key Usages](https://datatracker.ietf.org/doc/html/rfc4121#section-2) =//
-    pub const ACCEPTOR_SEAL: i32 = 22;
-    pub const ACCEPTOR_SIGN: i32 = 23;
-    pub const INITIATOR_SEAL: i32 = 24;
-    pub const INITIATOR_SIGN: i32 = 25;
+    pub const ACCEPTOR_SEAL: NonZeroU32 = key_usage(22);
+    pub const ACCEPTOR_SIGN: NonZeroU32 = key_usage(23);
+    pub const INITIATOR_SEAL: NonZeroU32 = key_usage(24);
+    pub const INITIATOR_SIGN: NonZeroU32 = key_usage(25);
 
     //= [Key Usage Numbers](https://datatracker.ietf.org/doc/html/rfc4120#section-7.5.1) =//
-    pub const AS_REQ_TIMESTAMP: i32 = 1;
-    pub const TICKET_REP: i32 = 2;
-    pub const AS_REP_ENC: i32 = 3;
-    pub const TGS_REQ_AUTH_DATA_SESSION_KEY: i32 = 4;
-    pub const TGS_REQ_AUTH_DATA_SUB_KEY: i32 = 5;
-    pub const TGS_REQ_PA_DATA_AP_REQ_AUTHENTICATOR_CKSUM: i32 = 6;
-    pub const TGS_REQ_PA_DATA_AP_REQ_AUTHENTICATOR: i32 = 7;
-    pub const TGS_REP_ENC_SESSION_KEY: i32 = 8;
-    pub const TGS_REP_ENC_SUB_KEY: i32 = 9;
-    pub const AP_REQ_AUTHENTICATOR_CKSUM: i32 = 10;
-    pub const AP_REQ_AUTHENTICATOR: i32 = 11;
-    pub const AP_REP_ENC: i32 = 12;
-    pub const KRB_PRIV_ENC_PART: i32 = 13;
-    pub const KRB_CRED_ENC_PART: i32 = 14;
+    pub const AS_REQ_TIMESTAMP: NonZeroU32 = key_usage(1);
+    pub const TICKET_REP: NonZeroU32 = key_usage(2);
+    pub const AS_REP_ENC: NonZeroU32 = key_usage(3);
+    pub const TGS_REQ_AUTH_DATA_SESSION_KEY: NonZeroU32 = key_usage(4);
+    pub const TGS_REQ_AUTH_DATA_SUB_KEY: NonZeroU32 = key_usage(5);
+    pub const TGS_REQ_PA_DATA_AP_REQ_AUTHENTICATOR_CKSUM: NonZeroU32 = key_usage(6);
+    pub const TGS_REQ_PA_DATA_AP_REQ_AUTHENTICATOR: NonZeroU32 = key_usage(7);
+    pub const TGS_REP_ENC_SESSION_KEY: NonZeroU32 = key_usage(8);
+    pub const TGS_REP_ENC_SUB_KEY: NonZeroU32 = key_usage(9);
+    pub const AP_REQ_AUTHENTICATOR_CKSUM: NonZeroU32 = key_usage(10);
+    pub const AP_REQ_AUTHENTICATOR: NonZeroU32 = key_usage(11);
+    pub const AP_REP_ENC: NonZeroU32 = key_usage(12);
+    pub const KRB_PRIV_ENC_PART: NonZeroU32 = key_usage(13);
+    pub const KRB_CRED_ENC_PART: NonZeroU32 = key_usage(14);
 
     //= [The GSS-API Binding for PKU2U](https://datatracker.ietf.org/doc/html/draft-zhu-pku2u-04#section-6) =//
-    pub const KEY_USAGE_FINISHED: i32 = 41;
+    pub const KEY_USAGE_FINISHED: NonZeroU32 = key_usage(41);
 }
 
 //= [The Kerberos Version 5 GSS API](https://datatracker.ietf.org/doc/html/rfc4121) =//
