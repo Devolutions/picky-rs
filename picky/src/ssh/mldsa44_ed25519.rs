@@ -16,8 +16,8 @@ use crate::key::{KeyError, PublicKey};
 use ml_dsa::signature::Keypair as _;
 use picky_asn1::bit_string::BitString;
 use picky_asn1_x509::{SubjectPublicKeyInfo, oids};
-use rand::rngs::{StdRng, SysRng};
-use rand_core::{Rng as _, SeedableRng as _};
+use rand::rngs::SysRng;
+use rand_core::TryRng as _;
 use std::fmt;
 use zeroize::Zeroizing;
 
@@ -46,7 +46,7 @@ impl MlDsa44Ed25519Seed {
     /// Draws a new seed from the operating system's random number generator.
     pub fn generate() -> Result<Self, KeyError> {
         let mut seed = Zeroizing::new([0u8; SEED_LENGTH]);
-        StdRng::try_from_rng(&mut SysRng)?.fill_bytes(seed.as_mut_slice());
+        SysRng.try_fill_bytes(seed.as_mut_slice())?;
         Ok(Self(seed))
     }
 
