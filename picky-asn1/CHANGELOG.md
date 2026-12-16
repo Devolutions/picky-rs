@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [[0.10.3](https://github.com/Devolutions/picky-rs/compare/picky-asn1-v0.10.2...picky-asn1-v0.10.3)] - 2026-12-16
+
+### <!-- 1 -->Features
+
+- Reject BIT STRING encodings with a missing or invalid unused-bit count or nonzero padding ([#611](https://github.com/Devolutions/picky-rs/issues/611)) ([c1be4277bf](https://github.com/Devolutions/picky-rs/commit/c1be4277bf51a55827e97fc83c1eb91752cd7bc0))
+- Return `false` from `BitString::is_set` at the bit length ([#611](https://github.com/Devolutions/picky-rs/issues/611)) ([c1be4277bf](https://github.com/Devolutions/picky-rs/commit/c1be4277bf51a55827e97fc83c1eb91752cd7bc0))
+- Ignore writes at the bit length in `BitString::set` ([#611](https://github.com/Devolutions/picky-rs/issues/611)) ([c1be4277bf](https://github.com/Devolutions/picky-rs/commit/c1be4277bf51a55827e97fc83c1eb91752cd7bc0))
+
 ## [[0.10.2](https://github.com/Devolutions/picky-rs/compare/picky-asn1-v0.10.1...picky-asn1-v0.10.2)] - 2026-10-26
 
 ### <!-- 6 -->Documentation

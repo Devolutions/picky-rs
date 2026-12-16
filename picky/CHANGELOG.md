@@ -6,6 +6,29 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [[7.0.0](https://github.com/Devolutions/picky-rs/compare/picky-v7.0.0-rc.31...picky-v7.0.0)] - 2026-12-16
+
+### <!-- 1 -->Features
+
+- [**breaking**] Handle `MlDsa44Ed25519` in exhaustive matches on `SshBasePrivateKey` and `SshBasePublicKey` ([#626](https://github.com/Devolutions/picky-rs/issues/626)) ([b535db684f](https://github.com/Devolutions/picky-rs/commit/b535db684fef456f07cbb8767021a66c59a63950))
+- Generate hybrid SSH keys with `SshPrivateKey::generate_mldsa44_ed25519` ([#626](https://github.com/Devolutions/picky-rs/issues/626)) ([b535db684f](https://github.com/Devolutions/picky-rs/commit/b535db684fef456f07cbb8767021a66c59a63950))
+- Read and write `ssh-mldsa44-ed25519` public keys and OpenSSH private keys, including encrypted keys ([#626](https://github.com/Devolutions/picky-rs/issues/626)) ([b535db684f](https://github.com/Devolutions/picky-rs/commit/b535db684fef456f07cbb8767021a66c59a63950))
+- Compute fingerprints for `ssh-mldsa44-ed25519` public keys ([#626](https://github.com/Devolutions/picky-rs/issues/626)) ([b535db684f](https://github.com/Devolutions/picky-rs/commit/b535db684fef456f07cbb8767021a66c59a63950))
+- [**breaking**] Add `SshPrivateKeyError::PublicKeyMismatch` for hybrid keys whose public key does not match the private seeds ([#626](https://github.com/Devolutions/picky-rs/issues/626)) ([b535db684f](https://github.com/Devolutions/picky-rs/commit/b535db684fef456f07cbb8767021a66c59a63950))
+- Expose `ssh::mldsa44_ed25519::MlDsa44Ed25519Seed` for deriving public keys from seeds ([#626](https://github.com/Devolutions/picky-rs/issues/626)) ([b535db684f](https://github.com/Devolutions/picky-rs/commit/b535db684fef456f07cbb8767021a66c59a63950))
+- Reject unsupported critical extensions during X.509 chain validation ([#611](https://github.com/Devolutions/picky-rs/issues/611)) ([c1be4277bf](https://github.com/Devolutions/picky-rs/commit/c1be4277bf51a55827e97fc83c1eb91752cd7bc0))
+- Require `keyCertSign` when an issuer certificate includes a key usage extension ([#611](https://github.com/Devolutions/picky-rs/issues/611)) ([c1be4277bf](https://github.com/Devolutions/picky-rs/commit/c1be4277bf51a55827e97fc83c1eb91752cd7bc0))
+- Reject certificates whose inner and outer signature algorithms differ ([#611](https://github.com/Devolutions/picky-rs/issues/611)) ([c1be4277bf](https://github.com/Devolutions/picky-rs/commit/c1be4277bf51a55827e97fc83c1eb91752cd7bc0))
+- Recheck Authenticode signing certificates when a timestamp permits ignoring expiration ([#611](https://github.com/Devolutions/picky-rs/issues/611)) ([c1be4277bf](https://github.com/Devolutions/picky-rs/commit/c1be4277bf51a55827e97fc83c1eb91752cd7bc0))
+- Reject JWS tokens containing `crit` with `JwsError::UnsupportedCriticalHeader` ([#611](https://github.com/Devolutions/picky-rs/issues/611)) ([c1be4277bf](https://github.com/Devolutions/picky-rs/commit/c1be4277bf51a55827e97fc83c1eb91752cd7bc0))
+- Use the signed compact representation during `RawJws::verify` even if the decoded header was modified ([#611](https://github.com/Devolutions/picky-rs/issues/611)) ([c1be4277bf](https://github.com/Devolutions/picky-rs/commit/c1be4277bf51a55827e97fc83c1eb91752cd7bc0))
+- Prevent overflow when applying `JwtDate` leeway near the limits of `i64` ([#611](https://github.com/Devolutions/picky-rs/issues/611)) ([c1be4277bf](https://github.com/Devolutions/picky-rs/commit/c1be4277bf51a55827e97fc83c1eb91752cd7bc0))
+
+### <!-- 7 -->Build
+
+- Enable the `ml-dsa` dependency with the `ssh` feature ([#626](https://github.com/Devolutions/picky-rs/issues/626)) ([b535db684f](https://github.com/Devolutions/picky-rs/commit/b535db684fef456f07cbb8767021a66c59a63950))
+- Update `argon2` from 0.6.0-rc.8 to stable 0.6 ([#624](https://github.com/Devolutions/picky-rs/issues/624)) ([1059c6969d](https://github.com/Devolutions/picky-rs/commit/1059c6969de4b8f718149b274a50bbd5cbef2597))
+
 ## [[7.0.0-rc.31](https://github.com/Devolutions/picky-rs/compare/picky-v7.0.0-rc.30...picky-v7.0.0-rc.31)] - 2026-12-09
 
 ### <!-- 4 -->Bug Fixes

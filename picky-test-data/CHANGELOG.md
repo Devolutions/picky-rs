@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [[0.2.0](https://github.com/Devolutions/picky-rs/compare/picky-test-data-v0.1.3...picky-test-data-v0.2.0)] - 2026-12-16
+
+### <!-- 1 -->Features
+
+- Add `SSH_PRIVATE_KEY_MLDSA44_ED25519` and its matching public key fixture ([#626](https://github.com/Devolutions/picky-rs/issues/626)) ([b535db684f](https://github.com/Devolutions/picky-rs/commit/b535db684fef456f07cbb8767021a66c59a63950))
+- Add `SSH_PRIVATE_KEY_MLDSA44_ED25519_ENCRYPTED` and its matching public key fixture ([#626](https://github.com/Devolutions/picky-rs/issues/626)) ([b535db684f](https://github.com/Devolutions/picky-rs/commit/b535db684fef456f07cbb8767021a66c59a63950))
+
 ## [[0.1.3](https://github.com/Devolutions/picky-rs/compare/picky-test-data-v0.1.2...picky-test-data-v0.1.3)] - 2026-12-09
 
 ### <!-- 1 -->Features

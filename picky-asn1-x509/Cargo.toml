@@ -1,6 +1,6 @@
 [package]
 name = "picky-asn1-x509"
-version = "0.16.1"
+version = "0.16.2"
 authors = [
     "Benoît CORTIER <bcortier@devolutions.net>",
     "Sergey Noskov <snoskov@avito.ru>",
@@ -31,7 +31,7 @@ crypto-bigint = { version = "0.7", features = ["alloc"], default-features = fals
 pretty_assertions = "1.4"
 hex = "0.4"
 expect-test = "1"
-picky-test-data = { path = "../picky-test-data", version = "0.1" }
+picky-test-data = { path = "../picky-test-data", version = "0.2" }
 
 [features]
 legacy = ["crypto-bigint"]
