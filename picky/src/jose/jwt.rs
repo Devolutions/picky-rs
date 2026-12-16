@@ -119,19 +119,19 @@ impl JwtDate {
     }
 
     pub const fn is_before(&self, other_numeric_date: i64) -> bool {
-        self.numeric_date <= other_numeric_date + self.leeway as i64
+        (self.numeric_date as i128) <= (other_numeric_date as i128) + (self.leeway as i128)
     }
 
     pub const fn is_before_strict(&self, other_numeric_date: i64) -> bool {
-        self.numeric_date < other_numeric_date + self.leeway as i64
+        (self.numeric_date as i128) < (other_numeric_date as i128) + (self.leeway as i128)
     }
 
     pub const fn is_after(&self, other_numeric_date: i64) -> bool {
-        self.numeric_date >= other_numeric_date - self.leeway as i64
+        (self.numeric_date as i128) >= (other_numeric_date as i128) - (self.leeway as i128)
     }
 
     pub const fn is_after_strict(&self, other_numeric_date: i64) -> bool {
-        self.numeric_date > other_numeric_date - self.leeway as i64
+        (self.numeric_date as i128) > (other_numeric_date as i128) - (self.leeway as i128)
     }
 }
 
@@ -686,5 +686,23 @@ mod tests {
         assert_eq!(jws.state.claims.jet_ap, "rdp");
         assert_eq!(jws.state.claims.prx_usr, "username");
         assert_eq!(jws.state.claims.nbf, 1659118563);
+    }
+
+    #[test]
+    fn jwt_date_leeway_saturates_without_overflow() {
+        let date = JwtDate::new_with_leeway(1_700_000_000, 60);
+        assert!(date.is_before(i64::MAX));
+        assert!(date.is_before_strict(i64::MAX));
+        assert!(date.is_after(i64::MIN));
+        assert!(date.is_after_strict(i64::MIN));
+
+        // Positive leeway must still be preserved at i64::MAX / i64::MIN endpoints.
+        let max_date = JwtDate::new_with_leeway(i64::MAX, 60);
+        assert!(max_date.is_before(i64::MAX));
+        assert!(max_date.is_before_strict(i64::MAX));
+
+        let min_date = JwtDate::new_with_leeway(i64::MIN, 60);
+        assert!(min_date.is_after(i64::MIN));
+        assert!(min_date.is_after_strict(i64::MIN));
     }
 }

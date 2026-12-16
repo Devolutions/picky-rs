@@ -1556,4 +1556,25 @@ mod tests {
             pretty_assertions::assert_eq!(picky_asn1_der::to_vec(&decoded).unwrap(), encoded, "{name}");
         }
     }
+
+    #[test]
+    fn rsa_algorithm_identifier_rejects_malformed_parameters() {
+        // Valid sha256WithRSAEncryption with omitted parameters (legacy compatibility).
+        let omitted_params = [
+            0x30, 0x0B, 0x06, 0x09, 0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x01, 0x0B,
+        ];
+        assert!(picky_asn1_der::from_bytes::<AlgorithmIdentifier>(&omitted_params).is_ok());
+
+        // Malformed sha256WithRSAEncryption with non-empty NULL (05 01 00) must be rejected.
+        let malformed_null = [
+            0x30, 0x0E, 0x06, 0x09, 0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x01, 0x0B, 0x05, 0x01, 0x00,
+        ];
+        assert!(picky_asn1_der::from_bytes::<AlgorithmIdentifier>(&malformed_null).is_err());
+
+        // Malformed sha256WithRSAEncryption with INTEGER parameter (02 01 00) must be rejected.
+        let non_null_param = [
+            0x30, 0x0E, 0x06, 0x09, 0x2A, 0x86, 0x48, 0x86, 0xF7, 0x0D, 0x01, 0x01, 0x0B, 0x02, 0x01, 0x00,
+        ];
+        assert!(picky_asn1_der::from_bytes::<AlgorithmIdentifier>(&non_null_param).is_err());
+    }
 }

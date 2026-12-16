@@ -189,13 +189,30 @@ mod tests {
     #[rstest]
     // oracle: spec ITU-T X.690 §8.6.2 (the contents always start with the unused-bits octet)
     #[case::no_contents(Vec::new())]
-    // oracle: spec ITU-T X.690 §8.6.2.2 (a key of whole octets has 0 unused bits)
-    #[case::three_unused_bits(bit_string_contents(3, PUBLIC_KEY_LENGTH))]
+    // oracle: spec ITU-T X.690 §11.2.1 (DER requires zero-valued unused bits)
+    #[case::nonzero_padding(bit_string_contents(3, PUBLIC_KEY_LENGTH))]
+    fn public_key_from_der_rejects_malformed_bit_strings(#[case] contents: Vec<u8>) {
+        assert!(matches!(
+            PublicKey::from_der(&mldsa44_ed25519_spki_der(&contents)),
+            Err(KeyError::Asn1Deserialization { .. })
+        ));
+    }
+
+    #[test]
+    fn encoded_public_key_requires_octet_alignment() {
+        // oracle: spec draft-miller-sshm-mldsa44-ed25519-composite-sigs-00 §4.1.1 (1312 + 32 octets)
+        let mut contents = bit_string_contents(3, PUBLIC_KEY_LENGTH);
+        *contents.last_mut().unwrap() = 0xa0;
+        let key = PublicKey::from_der(&mldsa44_ed25519_spki_der(&contents)).unwrap();
+
+        assert!(matches!(encoded_public_key(&key), Err(KeyError::MlDsa { .. })));
+    }
+
+    #[rstest]
     // oracle: spec draft-miller-sshm-mldsa44-ed25519-composite-sigs-00 §4.1.1 (1312 + 32 bytes)
     #[case::one_byte_short(bit_string_contents(0, PUBLIC_KEY_LENGTH - 1))]
-    // oracle: spec draft-miller-sshm-mldsa44-ed25519-composite-sigs-00 §4.1.1 (1312 + 32 bytes)
     #[case::one_byte_long(bit_string_contents(0, PUBLIC_KEY_LENGTH + 1))]
-    fn encoded_public_key_of_malformed_spki_is_refused(#[case] contents: Vec<u8>) {
+    fn encoded_public_key_rejects_the_wrong_length(#[case] contents: Vec<u8>) {
         let key = PublicKey::from_der(&mldsa44_ed25519_spki_der(&contents)).unwrap();
 
         assert!(matches!(encoded_public_key(&key), Err(KeyError::MlDsa { .. })));

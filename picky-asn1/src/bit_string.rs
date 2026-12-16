@@ -151,7 +151,7 @@ impl BitString {
     /// assert_eq!(b.is_set(7), true);
     /// ```
     pub fn is_set(&self, i: usize) -> bool {
-        if i > self.get_num_bits() {
+        if i >= self.get_num_bits() {
             return false;
         }
 
@@ -163,7 +163,7 @@ impl BitString {
 
     /// Set bit `i` to `val`.
     pub fn set(&mut self, i: usize, val: bool) {
-        if i > self.get_num_bits() {
+        if i >= self.get_num_bits() {
             return;
         }
 
@@ -286,6 +286,26 @@ impl<'de> de::Deserialize<'de> for BitString {
             where
                 E: de::Error,
             {
+                // X.690 §8.6.2 & §11.2.2:
+                // - Must contain at least the initial unused-bits octet.
+                // - Unused-bits count must be in 0..=7.
+                // - If there are no content octets (len == 1), unused bits must be 0.
+                // - Any unused trailing bits in the final octet must be zero.
+                let Some(&unused) = v.first() else {
+                    return Err(E::custom("empty BIT STRING (missing unused-bits octet)"));
+                };
+                if unused > 7 {
+                    return Err(E::custom("invalid BIT STRING unused-bits count (> 7)"));
+                }
+                if v.len() == 1 && unused != 0 {
+                    return Err(E::custom("empty BIT STRING must have 0 unused bits"));
+                }
+                if unused > 0 {
+                    let mask = (1u8 << unused) - 1;
+                    if v[v.len() - 1] & mask != 0 {
+                        return Err(E::custom("non-zero unused padding bits in BIT STRING"));
+                    }
+                }
                 Ok(BitString { data: v })
             }
         }
@@ -306,5 +326,22 @@ impl ser::Serialize for BitString {
 impl Default for BitString {
     fn default() -> Self {
         BitString::with_len(0)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bit_string_boundary_at_num_bits() {
+        let mut bs = BitString::with_bytes_and_len(vec![0xF8], 5);
+        assert_eq!(bs.get_num_bits(), 5);
+        assert!(bs.is_set(4));
+        // Bit index 5 is at the exact boundary (out of range) and must be ignored.
+        assert!(!bs.is_set(5));
+        bs.set(5, true);
+        assert!(!bs.is_set(5));
+        assert_eq!(bs.payload_view(), &[0xF8]);
     }
 }
