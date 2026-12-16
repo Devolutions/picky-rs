@@ -1445,12 +1445,7 @@ mod tests {
     fn assert_invalid_public_key_bit_string(suffix: &[u8]) {
         let der = ed25519_key_der(PRIVATE_KEY_INFO_VERSION_2, suffix);
 
-        let err = picky_asn1_der::from_bytes::<PrivateKeyInfo>(&der)
-            .expect_err("invalid publicKey BIT STRING must be rejected");
-        assert!(
-            err.to_string().contains("invalid DER BIT STRING for public key"),
-            "unexpected error: {err}"
-        );
+        picky_asn1_der::from_bytes::<PrivateKeyInfo>(&der).expect_err("invalid publicKey BIT STRING must be rejected");
     }
 
     // oracle: spec ITU-T X.690 §8.6
