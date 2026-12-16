@@ -1,0 +1,8 @@
+[workspace]
+release = false
+git_release_enable = false
+
+[[package]]
+name = "picky-test-data"
+release = true
+git_tag_name = "{{ package }}-v{{ version }}"

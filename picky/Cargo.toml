@@ -87,7 +87,7 @@ aws-lc-rs = { version = "1", default-features = false, features = ["aws-lc-sys",
 rstest = "0.29"
 expect-test = "1"
 tempfile = "3.22"
-picky-test-data = { path = "../picky-test-data" }
+picky-test-data = { path = "../picky-test-data", version = "0.2" }
 
 [features]
 default = ["x509", "jose", "http_signature", "http_trait_impl", "pkcs12"]
