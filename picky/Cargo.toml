@@ -84,7 +84,7 @@ pretty_assertions = "1.4"
 cfg-if = "1.0"
 rand_chacha = "0.10"
 aws-lc-rs = { version = "1", default-features = false, features = ["aws-lc-sys", "prebuilt-nasm"] }
-rstest = "0.26"
+rstest = "0.29"
 expect-test = "1"
 tempfile = "3.22"
 picky-test-data = { path = "../picky-test-data", version = "0.1" }
