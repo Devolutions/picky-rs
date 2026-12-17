@@ -6,6 +6,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [[7.0.1](https://github.com/Devolutions/picky-rs/compare/picky-v7.0.0...picky-v7.0.1)] - 2026-12-17
+
+### <!-- 4 -->Bug Fixes
+
+- Fill ML-DSA seed straight from OS RNG ([#631](https://github.com/Devolutions/picky-rs/issues/631)) ([8d3121e19a](https://github.com/Devolutions/picky-rs/commit/8d3121e19a60b809369608e10641999f694977e7)) 
+
+  Generating an `ssh-mldsa44-ed25519` key drew its seed from a `StdRng`
+  seeded by `SysRng`. The seed bytes were keystream from that generator,
+  so a copy stayed in its internal buffer after it was dropped, outside
+  the `Zeroizing` seed buffer.
+  
+  The seed is now filled directly from `SysRng`, so the only copy of the
+  seed bytes is the one that is wiped on drop.
+
+
+
 ## [[7.0.0](https://github.com/Devolutions/picky-rs/compare/picky-v7.0.0-rc.31...picky-v7.0.0)] - 2026-12-16
 
 ### <!-- 1 -->Features
