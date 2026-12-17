@@ -138,7 +138,10 @@ mod tests {
     // oracle: spec RFC 6113 §5.1
     #[test]
     fn prf_plus_counter_does_not_wrap() {
-        assert_eq!(AES128.prf_plus(KEY1_128, b"a", 4080).unwrap().len(), 4080);
+        let output = AES128.prf_plus(KEY1_128, b"a", 4080).unwrap();
+        assert_eq!(output.len(), 4080);
+        // RFC 6113 §5.1 defines block 255 as PRF(key, 0xff || shared-info).
+        assert_eq!(&output[4064..], &AES128.prf(KEY1_128, b"\xffa").unwrap());
         assert!(AES128.prf_plus(KEY1_128, b"a", 4081).is_err());
     }
 

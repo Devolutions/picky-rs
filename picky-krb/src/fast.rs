@@ -13,16 +13,43 @@ use picky_asn1::wrapper::{
     Asn1SequenceOf, ExplicitContextTag0, ExplicitContextTag1, ExplicitContextTag2, ExplicitContextTag3,
     ExplicitContextTag4, IntegerAsn1, OctetStringAsn1, Optional,
 };
-use serde::{Deserialize, Serialize};
+use picky_asn1_der::Asn1RawDer;
+use serde::de::Error as _;
+use serde::{Deserialize, Serialize, de};
 
 /// [FAST Armors] identify the armor key.
 /// For ticket-based armor, `armor_value` holds a DER-encoded [`ApReq`](crate::messages::ApReq).
 ///
 /// [FAST Armors]: https://www.rfc-editor.org/rfc/rfc6113.html#section-5.4.1
-#[derive(Debug, Serialize, Deserialize, PartialEq, Eq, Clone)]
+#[derive(Debug, Serialize, PartialEq, Eq, Clone)]
 pub struct KrbFastArmor {
     pub armor_type: ExplicitContextTag0<IntegerAsn1>,
     pub armor_value: ExplicitContextTag1<OctetStringAsn1>,
+}
+
+impl<'de> Deserialize<'de> for KrbFastArmor {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: de::Deserializer<'de>,
+    {
+        #[derive(Deserialize)]
+        struct KrbFastArmorFields {
+            armor_type: ExplicitContextTag0<IntegerAsn1>,
+            armor_value: ExplicitContextTag1<OctetStringAsn1>,
+        }
+
+        let Asn1RawDer(raw) = Asn1RawDer::deserialize(deserializer)?;
+        let KrbFastArmorFields {
+            armor_type,
+            armor_value,
+        } = picky_asn1_der::from_bytes(&raw)
+            .map_err(|error| D::Error::custom(format!("Cannot deserialize KrbFastArmor: {error:?}")))?;
+
+        Ok(Self {
+            armor_type,
+            armor_value,
+        })
+    }
 }
 
 /// The `armored-data [0]` choice of PA-FX-FAST-REQUEST in [FAST Request].
@@ -82,13 +109,47 @@ pub struct KrbFastResponse {
 /// The final [FAST Response] binds the returned ticket to the authenticated client.
 ///
 /// [FAST Response]: https://www.rfc-editor.org/rfc/rfc6113.html#section-5.4.3
-#[derive(Debug, Serialize, Deserialize, PartialEq, Eq, Clone)]
+#[derive(Debug, Serialize, PartialEq, Eq, Clone)]
 pub struct KrbFastFinished {
     pub timestamp: ExplicitContextTag0<KerberosTime>,
     pub usec: ExplicitContextTag1<Microseconds>,
     pub crealm: ExplicitContextTag2<Realm>,
     pub cname: ExplicitContextTag3<PrincipalName>,
     pub ticket_checksum: ExplicitContextTag4<Checksum>,
+}
+
+impl<'de> Deserialize<'de> for KrbFastFinished {
+    fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
+    where
+        D: de::Deserializer<'de>,
+    {
+        #[derive(Deserialize)]
+        struct KrbFastFinishedFields {
+            timestamp: ExplicitContextTag0<KerberosTime>,
+            usec: ExplicitContextTag1<Microseconds>,
+            crealm: ExplicitContextTag2<Realm>,
+            cname: ExplicitContextTag3<PrincipalName>,
+            ticket_checksum: ExplicitContextTag4<Checksum>,
+        }
+
+        let Asn1RawDer(raw) = Asn1RawDer::deserialize(deserializer)?;
+        let KrbFastFinishedFields {
+            timestamp,
+            usec,
+            crealm,
+            cname,
+            ticket_checksum,
+        } = picky_asn1_der::from_bytes(&raw)
+            .map_err(|error| D::Error::custom(format!("Cannot deserialize KrbFastFinished: {error:?}")))?;
+
+        Ok(Self {
+            timestamp,
+            usec,
+            crealm,
+            cname,
+            ticket_checksum,
+        })
+    }
 }
 
 /// [The Encrypted Challenge FAST Factor] encrypts a [`PaEncTsEnc`](crate::data_types::PaEncTsEnc).
@@ -125,6 +186,22 @@ mod tests {
         let armor = request.armor.as_ref().unwrap();
         assert_eq!(armor.armor_type.as_signed_bytes_be(), types::FX_FAST_ARMOR_AP_REQUEST);
         assert_eq!(armor.armor_value.as_slice(), [0x6e]);
+        assert_eq!(request.req_checksum.checksum.as_slice(), [0xcc]);
+        assert_eq!(request.enc_fast_req.cipher.as_slice(), [0xee]);
+    }
+
+    // oracle: spec RFC 6113 §5.4.1
+    // The extension addition in KrbFastArmor must not consume the following checksum.
+    #[test]
+    fn armor_skips_unknown_extension_before_request_checksum() {
+        let der = [
+            0xa0, 49, 0x30, 47, // armored-data
+            0xa0, 17, 0x30, 15, 0xa0, 3, 2, 1, 1, 0xa1, 3, 4, 1, 0x6e, 0xa2, 3, 2, 1, 0, // armor + extension [2]
+            0xa1, 12, 0x30, 10, 0xa0, 3, 2, 1, 15, 0xa1, 3, 4, 1, 0xcc, // req-checksum
+            0xa2, 12, 0x30, 10, 0xa0, 3, 2, 1, 17, 0xa2, 3, 4, 1, 0xee, // enc-fast-req
+        ];
+        let request: PaFxFastRequest = from_bytes(&der).unwrap();
+        assert!(request.armor.is_some());
         assert_eq!(request.req_checksum.checksum.as_slice(), [0xcc]);
         assert_eq!(request.enc_fast_req.cipher.as_slice(), [0xee]);
     }
@@ -227,5 +304,29 @@ mod tests {
         assert!(response.strengthen_key.is_none());
         assert!(response.finished.is_none());
         assert_eq!(response.nonce.as_unsigned_bytes_be(), [7]);
+    }
+
+    // oracle: spec RFC 6113 §5.4.3
+    // The extension addition in KrbFastFinished must not consume the following nonce.
+    #[test]
+    fn finished_skips_unknown_extension_before_nonce() {
+        let der = [
+            0x30, 77, 0xa0, 2, 0x30, 0, // padata
+            0xa2, 66, 0x30, 64, // finished + sequence
+            0xa0, 17, 0x18, 15, // timestamp
+            b'2', b'0', b'2', b'6', b'0', b'1', b'0', b'1', b'0', b'0', b'0', b'0', b'0', b'0', b'Z', 0xa1, 3, 2, 1,
+            42, // usec
+            0xa2, 3, 0x1b, 1, b'R', // crealm
+            0xa3, 14, 0x30, 12, 0xa0, 3, 2, 1, 1, 0xa1, 5, 0x30, 3, 0x1b, 1, b'A', // cname
+            0xa4, 12, 0x30, 10, 0xa0, 3, 2, 1, 16, 0xa1, 3, 4, 1, 0xcc, // ticket-checksum
+            0xa5, 3, 2, 1, 0, // extension addition [5]
+            0xa3, 3, 2, 1, 7, // nonce
+        ];
+        let response: KrbFastResponse = from_bytes(&der).unwrap();
+        assert_eq!(response.nonce.as_unsigned_bytes_be(), [7]);
+        assert_eq!(
+            response.finished.as_ref().unwrap().ticket_checksum.checksum.as_slice(),
+            [0xcc]
+        );
     }
 }
