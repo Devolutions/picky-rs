@@ -50,6 +50,13 @@ pub mod types {
     pub const PA_PK_AS_REQ: [u8; 1] = [0x10];
     pub const PA_PK_AS_REP: [u8; 1] = [17];
 
+    // RFC 6113 sections 5.4.1.1 and 6.4 use positive ASN.1 INTEGERs.
+    pub const FX_FAST_ARMOR_AP_REQUEST: [u8; 1] = [1];
+    pub const PA_FX_COOKIE: [u8; 2] = [0, 133];
+    pub const PA_FX_FAST: [u8; 2] = [0, 136];
+    pub const PA_FX_ERROR: [u8; 2] = [0, 137];
+    pub const PA_ENCRYPTED_CHALLENGE: [u8; 2] = [0, 138];
+
     //= [Application Tag Numbers](https://www.rfc-editor.org/rfc/rfc4120#section-5.10) =//
     pub const TICKET_TYPE: u8 = 1;
     pub const AUTHENTICATOR_TYPE: u8 = 2;
@@ -103,6 +110,24 @@ pub mod key_usages {
 
     //= [The GSS-API Binding for PKU2U](https://datatracker.ietf.org/doc/html/draft-zhu-pku2u-04#section-6) =//
     pub const KEY_USAGE_FINISHED: NonZeroU32 = key_usage(41);
+
+    // RFC 6113 section 6.2, Key Usage Numbers.
+    pub const KEY_USAGE_FAST_REQ_CHKSUM: NonZeroU32 = key_usage(50);
+    pub const KEY_USAGE_FAST_ENC: NonZeroU32 = key_usage(51);
+    pub const KEY_USAGE_FAST_REP: NonZeroU32 = key_usage(52);
+    pub const KEY_USAGE_FAST_FINISHED: NonZeroU32 = key_usage(53);
+    pub const KEY_USAGE_ENC_CHALLENGE_CLIENT: NonZeroU32 = key_usage(54);
+    pub const KEY_USAGE_ENC_CHALLENGE_KDC: NonZeroU32 = key_usage(55);
+}
+
+/// Bit indices for [`FastOptions`](crate::fast::FastOptions) in [RFC 6113, FAST Request].
+///
+/// [RFC 6113, FAST Request]: https://www.rfc-editor.org/rfc/rfc6113.html#section-5.4.2
+pub mod fast_options {
+    pub const RESERVED: usize = 0;
+    pub const HIDE_CLIENT_NAMES: usize = 1;
+    /// Reserved for referrals.
+    pub const KDC_FOLLOW_REFERRALS: usize = 16;
 }
 
 //= [The Kerberos Version 5 GSS API](https://datatracker.ietf.org/doc/html/rfc4121) =//

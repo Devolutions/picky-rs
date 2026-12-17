@@ -7,7 +7,11 @@ Minimal rustc version bumps happen [only with minor number bumps in this project
 
 # picky-krb
 
-Provides implementation for types defined in [RFC 4120](https://www.rfc-editor.org/rfc/rfc4120.txt).
+Encode and decode [Kerberos] messages and [FAST] pre-authentication data.
+Use `picky_krb::fast` for FAST structures and `picky_krb::crypto::CipherSuite::cf2` to combine AES keys.
+
+[Kerberos]: https://www.rfc-editor.org/rfc/rfc4120.html
+[FAST]: https://www.rfc-editor.org/rfc/rfc6113.html
 
 ## Serializing and deserializing Kerberos structures
 
