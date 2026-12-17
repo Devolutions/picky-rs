@@ -555,9 +555,9 @@ dependencies = [
 
 [[package]]
 name = "keccak"
-version = "0.2.3"
+version = "0.2.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6e02f1e37c90b7e3bbc99980de74d43c7e4c926069ab6265c66237d9b1e90fa8"
+checksum = "28996985e93b439ec41d932c04b414f8cdfacc0d6b7e98814eee1fe68f1eceb8"
 dependencies = [
  "cfg-if",
  "cpufeatures",
@@ -764,7 +764,7 @@ version = "0.0.0"
 dependencies = [
  "console_error_panic_hook",
  "getrandom",
- "picky 7.0.0",
+ "picky 7.0.1",
  "serde_json",
  "wasm-bindgen",
  "wasm-bindgen-test",
@@ -772,7 +772,7 @@ dependencies = [
 
 [[package]]
 name = "picky"
-version = "7.0.0"
+version = "7.0.1"
 dependencies = [
  "aes",
  "aes-gcm",
