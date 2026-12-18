@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 
+## [[0.14.1](https://github.com/Devolutions/picky-rs/compare/picky-krb-v0.14.0...picky-krb-v0.14.1)] - 2026-12-18
+
+### <!-- 1 -->Features
+
+- Add Kerberos FAST primitives ([#632](https://github.com/Devolutions/picky-rs/issues/632)) ([958aa63f55](https://github.com/Devolutions/picky-rs/commit/958aa63f5522cc236c2be7a0f10ff7a59ccd0c6c)) 
+
+  Expose the RFC 6113 wire types and assigned numbers so callers can
+  encode armored requests and decode the corresponding replies.
+  
+  Derive armor, challenge and strengthened reply keys with the RFC 3961
+  AES PRF, PRF+ and KRB-FX-CF2. Each input key can use its own AES suite.
+
+
+
 ## [[0.14.0](https://github.com/Devolutions/picky-rs/compare/picky-krb-v0.13.3...picky-krb-v0.14.0)] - 2026-12-16
 
 ### <!-- 1 -->Features
