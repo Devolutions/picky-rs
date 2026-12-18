@@ -71,6 +71,30 @@ jobs:
           npm run ci
         shell: pwsh
 
+  tests-wasm:
+    name: Tests [wasm]
+    needs: [formatting]
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 24
+
+      - name: Setup wasm-pack
+        run: |
+          curl https://rustwasm.github.io/wasm-pack/installer/init.sh -sSf | sh
+        shell: bash
+
+      - name: Run picky-ava-tests
+        run: |
+          Set-Location ./ffi/wasm
+          ./run_tests.ps1
+        shell: pwsh
+
   tests:
     name: Tests [${{ matrix.os }}]
     needs: [formatting]
@@ -302,7 +326,7 @@ jobs:
   success:
     name: Success
     if: ${{ always() }}
-    needs: [formatting, lints, lints-wasm, tests, msrv, dotnet-tests, no-downgrade, dependency-review, feature-powerset, docs, deny, picky-crypto-checks]
+    needs: [formatting, lints, lints-wasm, tests, tests-wasm, msrv, dotnet-tests, no-downgrade, dependency-review, feature-powerset, docs, deny, picky-crypto-checks]
     runs-on: ubuntu-latest
 
     steps:
