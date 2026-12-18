@@ -2,6 +2,7 @@ pub mod constants;
 pub mod credssp;
 pub mod crypto;
 pub mod data_types;
+pub mod fast;
 pub mod gss_api;
 pub mod messages;
 pub mod negoex;

@@ -3,6 +3,7 @@ mod checksum;
 mod cipher;
 pub mod diffie_hellman;
 pub(crate) mod nfold;
+mod prf;
 pub(crate) mod utils;
 
 use crate::crypto::aes::{
