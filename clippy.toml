@@ -1,0 +1,2 @@
+# Default clippy settings, as in CI. This file also keeps clippy from picking up the settings of a parent
+# directory, such as the ironmeta monorepo that includes picky-rs as a submodule.
