@@ -333,7 +333,7 @@ impl<'de, T: de::DeserializeOwned> de::Deserialize<'de> for ApplicationTag0<T> {
 
         let mut deserializer = picky_asn1_der::Deserializer::new_from_bytes(&raw);
 
-        Ok(Self(T::deserialize(&mut deserializer).unwrap()))
+        T::deserialize(&mut deserializer).map(Self).map_err(de::Error::custom)
     }
 }
 
@@ -604,7 +604,9 @@ mod tests {
     use crate::data_types::{
         EncryptedData, KerberosStringAsn1, KerberosTime, PaData, PrincipalName, Ticket, TicketInner,
     };
-    use crate::gss_api::{ApplicationTag0, IAKerbProxyMessage, MicToken, NegTokenTarg, NegTokenTarg1, WrapToken};
+    use crate::gss_api::{
+        ApplicationTag0, GssApiNegInit, IAKerbProxyMessage, MicToken, NegTokenTarg, NegTokenTarg1, WrapToken,
+    };
     use crate::messages::{AsReq, IAKerbHeader, KdcReq, KdcReqBody, TgtRep};
 
     use super::KrbMessage;
@@ -1001,5 +1003,13 @@ mod tests {
                 mech_list_mic: Optional::from(Some(ExplicitContextTag3::from(OctetStringAsn1::from(vec![0; 16])))),
             })
         );
+    }
+
+    #[test]
+    fn application_tag0_with_an_unexpected_inner_value_is_rejected() {
+        // An empty SEQUENCE is valid DER, but it lacks the fields of `GssApiNegInit`.
+        let result = picky_asn1_der::from_bytes::<ApplicationTag0<GssApiNegInit>>(&[0x30, 0x00]);
+
+        assert!(result.is_err());
     }
 }
