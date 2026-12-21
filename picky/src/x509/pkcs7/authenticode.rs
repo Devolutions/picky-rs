@@ -990,24 +990,25 @@ impl<'a> AuthenticodeValidator<'a> {
     // https://github.com/robstradling/authroot_parser was used as a reference while implementing this function
     #[cfg(feature = "ctl")]
     fn h_check_root_against_ctl_entries(root: &Cert, ctl_entries: &[CTLEntry]) -> AuthenticodeResult<()> {
-        use chrono::{DateTime, Duration, NaiveDate, Utc};
         use picky_asn1::wrapper::OctetStringAsn1;
-        use std::ops::Add;
+        use time::{Date, Duration, Month, OffsetDateTime, Time};
 
         // In CTL time in a OctetString encoded as 64 bits Windows FILETIME LE
-        let time_octet_string_to_utc_time = |time: &OctetStringAsn1| -> DateTime<Utc> {
-            let since: DateTime<Utc> = DateTime::from_naive_utc_and_offset(
-                NaiveDate::from_ymd_opt(1601, 1, 1)
-                    .unwrap()
-                    .and_hms_opt(0, 0, 0)
-                    .unwrap(),
-                Utc,
+        // Returns `None` when the value is too short to be a FILETIME.
+        let time_octet_string_to_utc_time = |time: &OctetStringAsn1| -> Option<OffsetDateTime> {
+            let since = OffsetDateTime::new_utc(
+                Date::from_calendar_date(1601, Month::January, 1).expect("1601-01-01 is a valid date"),
+                Time::MIDNIGHT,
             );
-            since.add(Duration::seconds(
-                i64::from_le_bytes([
-                    time.0[0], time.0[1], time.0[2], time.0[3], time.0[4], time.0[5], time.0[6], time.0[7],
-                ]) / 10_000_000,
-            ))
+            let intervals = i64::from_le_bytes(*time.0.first_chunk()?);
+
+            // A FILETIME with the high bit set is invalid.
+            // Reading it as the epoch makes an invalid disable date reject the root.
+            // An invalid not-before date is read as already passed, so it does not restrict the root.
+            let seconds = intervals.max(0) / 10_000_000;
+
+            // A FILETIME can be later than the last date `OffsetDateTime` represents, and `+` would panic on it.
+            Some(since.saturating_add(Duration::seconds(seconds)))
         };
 
         let root_thumbprint = HashAlgorithm::SHA1.digest(&root.to_der()?);
@@ -1031,12 +1032,9 @@ impl<'a> AuthenticodeValidator<'a> {
                 .first()
                 .expect("Asn1SetOf CertDisallowedFiletimePropId should contain exactly one value");
 
-            if when_ca_cert_was_revoked.0.is_empty() || when_ca_cert_was_revoked.0.len() < 8 {
-                return Err(AuthenticodeError::CaCertificateRevoked);
-            }
-
-            let not_after = time_octet_string_to_utc_time(when_ca_cert_was_revoked);
-            let now = Utc::now();
+            let not_after = time_octet_string_to_utc_time(when_ca_cert_was_revoked)
+                .ok_or(AuthenticodeError::CaCertificateRevoked)?;
+            let now = OffsetDateTime::now_utc();
             if not_after < now {
                 return Err(AuthenticodeError::CaCertificateExpired {
                     not_after: not_after.into(),
@@ -1058,8 +1056,8 @@ impl<'a> AuthenticodeValidator<'a> {
                 .first()
                 .expect("Asn1SetOf UnknownReservedPropId126 should contain exactly one value");
 
-            let not_before = time_octet_string_to_utc_time(not_before);
-            let now = Utc::now();
+            let not_before = time_octet_string_to_utc_time(not_before).ok_or(Asn1DerError::InvalidData)?;
+            let now = OffsetDateTime::now_utc();
 
             if not_before > now {
                 // UnknownReservedPropId127 appears to be set of EKUs for which the NotBefore-ing applies.
@@ -2567,6 +2565,7 @@ mod tests {
         // FILETIME counts 100 ns intervals since 1601-01-01 UTC (MS-DTYP 2.3.3).
         const FILETIME_2020_01_01: u64 = 132_223_104_000_000_000;
         const FILETIME_2100_01_01: u64 = 157_469_184_000_000_000;
+        const FILETIME_10000_01_01: u64 = 2_650_467_744_000_000_000;
 
         // oracle: regression Devolutions/picky-rs#574.
         #[test]
@@ -2696,11 +2695,20 @@ mod tests {
 
         /// A Disable deprecation: the root is no longer trusted from `filetime` on.
         fn disabled_since(filetime: u64) -> CTLEntryAttribute {
+            disable_date(filetime.to_le_bytes().to_vec())
+        }
+
+        fn disable_date(filetime: Vec<u8>) -> CTLEntryAttribute {
             CTLEntryAttribute {
                 oid: oids::cert_disallowed_filetime_prop_id().into(),
-                value: CTLEntryAttributeValues::CertDisallowedFileTimePropId(Asn1SetOf(vec![
-                    filetime.to_le_bytes().to_vec().into(),
-                ])),
+                value: CTLEntryAttributeValues::CertDisallowedFileTimePropId(Asn1SetOf(vec![filetime.into()])),
+            }
+        }
+
+        fn not_before(filetime: Vec<u8>) -> CTLEntryAttribute {
+            CTLEntryAttribute {
+                oid: oids::unknown_reserved_prop_id_126().into(),
+                value: CTLEntryAttributeValues::UnknownReservedPropId126(Asn1SetOf(vec![filetime.into()])),
             }
         }
 
@@ -3044,6 +3052,10 @@ mod tests {
         #[rstest]
         #[case::disabled_in_the_past(FILETIME_2020_01_01, Some(UtcDate::ymd(2020, 1, 1).unwrap()))]
         #[case::disabled_in_the_future(FILETIME_2100_01_01, None)]
+        // oracle: spec MS-DTYP §2.3.3
+        #[case::disabled_in_year_10000(FILETIME_10000_01_01, None)]
+        // oracle: spec MS-DTYP §2.3.3
+        #[case::disabled_at_the_largest_signed_filetime(i64::MAX as u64, None)]
         fn root_is_trusted_until_its_disable_date(#[case] filetime: u64, #[case] rejected_since: Option<UtcDate>) {
             let root = microsoft_root();
             let entries = [ctl_entry(&root, vec![disabled_since(filetime)])];
@@ -3055,6 +3067,72 @@ mod tests {
                 }
                 Err(err) => panic!("unexpected error: {err}"),
             }
+        }
+
+        // `FileTimeToSystemTime` rejects a FILETIME with the high bit set, so such a value cannot show that the root is
+        // still trusted.
+        // oracle: spec Win32 FileTimeToSystemTime §Parameters
+        #[test]
+        fn root_with_an_invalid_disable_date_is_rejected() {
+            let root = microsoft_root();
+            let entries = [ctl_entry(&root, vec![disabled_since(1 << 63)])];
+
+            assert!(matches!(
+                AuthenticodeValidator::h_check_root_against_ctl_entries(&root, &entries),
+                Err(AuthenticodeError::CaCertificateExpired { .. })
+            ));
+        }
+
+        // A FILETIME is 8 bytes long, so a shorter disable date cannot show that the root is still trusted.
+        // oracle: spec MS-DTYP §2.3.3
+        #[rstest]
+        #[case::empty(vec![])]
+        #[case::one_byte_short(vec![0xFF; 7])]
+        fn root_with_a_truncated_disable_date_is_rejected(#[case] filetime: Vec<u8>) {
+            let root = microsoft_root();
+            let entries = [ctl_entry(&root, vec![disable_date(filetime)])];
+
+            assert!(matches!(
+                AuthenticodeValidator::h_check_root_against_ctl_entries(&root, &entries),
+                Err(AuthenticodeError::CaCertificateRevoked)
+            ));
+        }
+
+        // oracle: spec MS-DTYP §2.3.3
+        #[test]
+        fn root_not_valid_before_year_10000_is_rejected() {
+            let root = microsoft_root();
+            let entries = [ctl_entry(
+                &root,
+                vec![not_before(FILETIME_10000_01_01.to_le_bytes().to_vec())],
+            )];
+
+            assert!(matches!(
+                AuthenticodeValidator::h_check_root_against_ctl_entries(&root, &entries),
+                Err(AuthenticodeError::CaCertificateNotYetValid { .. })
+            ));
+        }
+
+        // oracle: mutant reading a not-before date with the high bit set as a date in the future
+        #[test]
+        fn root_with_an_invalid_not_before_date_is_trusted() {
+            let root = microsoft_root();
+            let entries = [ctl_entry(&root, vec![not_before((1u64 << 63).to_le_bytes().to_vec())])];
+
+            AuthenticodeValidator::h_check_root_against_ctl_entries(&root, &entries).unwrap();
+        }
+
+        // A FILETIME is 8 bytes long, so a shorter value is not a date.
+        // oracle: spec MS-DTYP §2.3.3
+        #[test]
+        fn root_with_a_truncated_not_before_date_is_rejected() {
+            let root = microsoft_root();
+            let entries = [ctl_entry(&root, vec![not_before(vec![0; 7])])];
+
+            assert!(matches!(
+                AuthenticodeValidator::h_check_root_against_ctl_entries(&root, &entries),
+                Err(AuthenticodeError::Asn1DerError(Asn1DerError::InvalidData))
+            ));
         }
 
         #[rstest]
