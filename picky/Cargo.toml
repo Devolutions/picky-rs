@@ -28,7 +28,6 @@ serde = { version = "1", features = ["derive"] }
 base64 = "0.23"
 thiserror = "2"
 byteorder = { version = "1.5", optional = true }
-chrono = { version = "0.4", default-features = false, features = ["clock"], optional = true }
 time = { version = "0.3", optional = true }
 serde_json = { version = "1", optional = true }
 hex = "0.4"
@@ -101,12 +100,11 @@ pkcs12 = ["picky-asn1-x509/pkcs12", "dep:des", "dep:rc2", "dep:cbc", "dep:hmac",
 # secondary features
 pkcs7 = ["x509", "picky-asn1-x509/pkcs7"]
 http_timestamp = ["dep:reqwest"]
-ctl = ["picky-asn1-x509/ctl", "pkcs7", "chrono_conversion"]
+ctl = ["picky-asn1-x509/ctl", "pkcs7", "time_conversion"]
 ctl_http_fetch = ["dep:reqwest", "dep:cab", "ctl"]
 wincert = ["x509", "dep:byteorder"]
 ssh = ["dep:ml-dsa", "dep:byteorder", "dep:aes", "dep:ctr", "dep:cbc", "dep:bcrypt-pbkdf", "dep:lexical-sort", "dep:hmac", "dep:pbkdf2"]
 http_trait_impl = ["dep:http"]
-chrono_conversion = ["dep:chrono", "picky-asn1/chrono_conversion"]
 time_conversion = ["dep:time", "picky-asn1/time_conversion"]
 putty = ["dep:argon2", "dep:hmac", "ssh"]
 

@@ -16,17 +16,10 @@ impl UtcDate {
         Some(Self(GeneralizedTime::new(year, month, day, 0, 0, 0)?))
     }
 
-    #[cfg(any(feature = "time_conversion", feature = "chrono_conversion"))]
+    #[cfg(feature = "time_conversion")]
     #[inline]
     pub fn now() -> Self {
-        #[cfg(feature = "time_conversion")]
-        {
-            Self(time::OffsetDateTime::now_utc().into())
-        }
-        #[cfg(all(feature = "chrono_conversion", not(feature = "time_conversion")))]
-        {
-            Self(chrono::offset::Utc::now().into())
-        }
+        Self(time::OffsetDateTime::now_utc().into())
     }
 
     #[inline]
@@ -159,24 +152,6 @@ mod time_convert {
 
         fn try_from(date: UtcDate) -> Result<Self, Self::Error> {
             date.0.try_into()
-        }
-    }
-}
-
-#[cfg(feature = "chrono_conversion")]
-mod chrono_convert {
-    use super::*;
-    use chrono::{DateTime, Utc};
-
-    impl From<DateTime<Utc>> for UtcDate {
-        fn from(dt: DateTime<Utc>) -> Self {
-            Self(dt.into())
-        }
-    }
-
-    impl From<UtcDate> for DateTime<Utc> {
-        fn from(date: UtcDate) -> Self {
-            date.0.into()
         }
     }
 }
