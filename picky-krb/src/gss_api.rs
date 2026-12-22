@@ -324,6 +324,8 @@ impl<'de, T: de::DeserializeOwned> de::Deserialize<'de> for ApplicationTag0<T> {
     where
         D: de::Deserializer<'de>,
     {
+        use serde::de::Error;
+
         let mut raw = Asn1RawDer::deserialize(deserializer)?.0;
 
         if let Some(first) = raw.first_mut() {
@@ -333,7 +335,9 @@ impl<'de, T: de::DeserializeOwned> de::Deserialize<'de> for ApplicationTag0<T> {
 
         let mut deserializer = picky_asn1_der::Deserializer::new_from_bytes(&raw);
 
-        Ok(Self(T::deserialize(&mut deserializer).unwrap()))
+        T::deserialize(&mut deserializer)
+            .map(Self)
+            .map_err(|e| D::Error::custom(format!("cannot deserialize GssApiMessage inner value: {e:?}")))
     }
 }
 
@@ -604,7 +608,9 @@ mod tests {
     use crate::data_types::{
         EncryptedData, KerberosStringAsn1, KerberosTime, PaData, PrincipalName, Ticket, TicketInner,
     };
-    use crate::gss_api::{ApplicationTag0, IAKerbProxyMessage, MicToken, NegTokenTarg, NegTokenTarg1, WrapToken};
+    use crate::gss_api::{
+        ApplicationTag0, GssApiNegInit, IAKerbProxyMessage, MicToken, NegTokenTarg, NegTokenTarg1, WrapToken,
+    };
     use crate::messages::{AsReq, IAKerbHeader, KdcReq, KdcReqBody, TgtRep};
 
     use super::KrbMessage;
@@ -967,6 +973,18 @@ mod tests {
                 .unwrap();
 
         assert_eq!(iakerb_proxy_message, expected);
+    }
+
+    #[test]
+    fn application_tag0_invalid_inner_value() {
+        // [APPLICATION 0] whose content is not a GssApiNegInit.
+        for raw in [
+            &[0x60, 0x00][..],
+            &[0x60, 0x02, 0x05, 0x00],
+            &[0x60, 0x03, 0x06, 0x01, 0x2A],
+        ] {
+            assert!(picky_asn1_der::from_bytes::<ApplicationTag0<GssApiNegInit>>(raw).is_err());
+        }
     }
 
     #[test]
