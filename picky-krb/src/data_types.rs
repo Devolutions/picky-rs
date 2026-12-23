@@ -1296,4 +1296,16 @@ mod tests {
         let krb_result: Result<AsReq, KrbError> = Result::deserialize(&mut d).unwrap();
         assert_eq!(expected_error, krb_result);
     }
+
+    #[test]
+    fn kerberos_strings_are_utf8() {
+        let expected = b"\x1b\x06\xc3\xa9lise";
+
+        let string: KerberosStringAsn1 = picky_asn1_der::from_bytes(expected).unwrap();
+        assert_eq!(string.as_utf8(), "\u{e9}lise");
+        assert_eq!(picky_asn1_der::to_vec(&string).unwrap(), expected);
+
+        // Latin-1.
+        picky_asn1_der::from_bytes::<KerberosStringAsn1>(b"\x1b\x05\xe9lise").unwrap_err();
+    }
 }

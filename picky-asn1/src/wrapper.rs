@@ -205,7 +205,14 @@ asn1_wrapper! { auto struct GeneralizedTimeAsn1(GeneralizedTime),   Tag::GENERAL
 // ```not-rust
 // KerberosString  ::= GeneralString (IA5String)
 // ```
-asn1_wrapper! { auto struct GeneralStringAsn1(Ia5String),           Tag::GENERAL_STRING }
+// but says that implementations may meet other characters, and Windows sends UTF-8 (MS-KILE 3.1.5.7).
+asn1_wrapper! { auto struct GeneralStringAsn1(Utf8String),          Tag::GENERAL_STRING }
+
+impl From<Ia5String> for GeneralStringAsn1 {
+    fn from(string: Ia5String) -> Self {
+        Self(Utf8String::new(string.into_bytes()).expect("ASCII is valid UTF-8"))
+    }
+}
 
 #[deprecated = "Use BmpStringAsn1 instead"]
 pub use BmpStringAsn1 as BMPStringAsn1;
